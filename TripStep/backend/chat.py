@@ -26,6 +26,7 @@ class ChatState(BaseModel):
     awaiting:str|None=Field(default=None,max_length=30)
     extra_allergy:bool=False
     unsupported:bool=False
+    food_search_offered:bool=False
 
 class Turn(BaseModel):
     text:str=Field(min_length=1,max_length=4000)
@@ -35,6 +36,8 @@ class Turn(BaseModel):
 def value_num(s):
     try:return float(s)
     except ValueError:
+        words={'zero':0,'one':1,'two':2,'three':3,'four':4,'five':5,'six':6,'seven':7,'eight':8,'nine':9,'ten':10,'eleven':11,'twelve':12,'thirteen':13,'fourteen':14,'fifteen':15,'sixteen':16,'seventeen':17,'eighteen':18,'nineteen':19,'twenty':20}
+        if s.lower() in words:return float(words[s.lower()])
         digits={'零':0,'一':1,'二':2,'两':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9}
         if s=='十':return 10.0
         if '百' in s:
@@ -43,10 +46,23 @@ def value_num(s):
             a,_,b=s.partition('十');return float(digits.get(a,1)*10+(digits.get(b,0) if b else 0))
         return float(digits[s]) if s in digits else None
 
+def new_request_scenario(text):
+    """Recognize an actual new request, rather than a short answer to a question."""
+    low=text.lower().strip()
+    action=bool(re.search(r"(?:\b(?:i (?:want|need|would like)|i['’]d like|find|help me|how (?:do|can) i|where can i|can you|take me|plan|book|looking for|instead|change (?:the )?(?:task|topic)|switch to)\b|我想|我需要|帮我|请帮|换个|换一个|改主意|另外|重新|我现在想|我要)",low))
+    if not action:return None
+    if re.search(r'酒店|住宿|航班|\bhotel\b|\bflight\b',low):return 'unsupported'
+    # A request for a ticket takes priority over visiting a place or a station.
+    if re.search(r'门票|购票|买票|订票|票务|\btickets?\b|\badmission\b',low):return 'ticket'
+    if re.search(r'路线|交通|地铁|打车|怎么去|怎么走|(?:从.+到)|\b(?:route|transport|transit|metro|taxi|get (?:to|from)|directions)\b|\bfrom .+ to\b|\bgo to\b',low):return 'transport'
+    if re.search(r'吃|餐|午饭|晚饭|午餐|晚餐|点菜|\b(?:food|meal|lunch|dinner|breakfast|restaurant|eat|coffee|noodles?)\b',low):return 'food'
+    return None
+
+
 def parse_turn(text,state):
     s=state.model_copy(deep=True);raw=text.strip();low=raw.lower();awaiting=s.awaiting
     for original,replacement in {'alergia al maní':'peanut allergy','alergia a los cacahuetes':'peanut allergy','alergia a amendoim':'peanut allergy','allergie aux arachides':'peanut allergy','аллергия на арахис':'peanut allergy','मूंगफली से एलर्जी':'peanut allergy','حساسية الفول السوداني':'peanut allergy','ピーナッツアレルギー':'peanut allergy','땅콩 알레르기':'peanut allergy','vegetariano':'vegetarian','vegetariana':'vegetarian','végétarien':'vegetarian','вегетарианский':'vegetarian','शाकाहारी':'vegetarian','نباتي':'vegetarian','ベジタリアン':'vegetarian','채식':'vegetarian','sin cerdo':'no pork','sem carne de porco':'no pork','sans porc':'no pork','без свинины':'no pork','豚肉なし':'no pork','돼지고기 없이':'no pork','minutos':'minutes','минут':'minutes','मिनट':'minutes','دقيقة':'minutes'}.items():low=low.replace(original,replacement)
-    num=r'(\d+(?:\.\d+)?|[零一二两三四五六七八九十百]+)'
+    num=r'(\d+(?:\.\d+)?|[零一二两三四五六七八九十百]+|(?:twenty|nineteen|eighteen|seventeen|sixteen|fifteen|fourteen|thirteen|twelve|eleven|ten|nine|eight|seven|six|five|four|three|two|one))'
     if not s.request:s.request=raw
     if any(w in low for w in ['酒店','hotel','住宿','航班','flight']):s.unsupported=True
     elif not s.scenario:
@@ -61,6 +77,7 @@ def parse_turn(text,state):
     m=next((x for pat in patterns if (x:=re.search(pat,low))),None)
     if awaiting=='cash' and not any(x in low for x in ['预算','budget','最多','不超过']):m=None
     if not m and awaiting=='budget':m=re.fullmatch(rf'\s*{num}\s*',low)
+    if m and re.search(r'^\s*(?:in\s+)?cash\b|^\s*现金', low[m.end():]):m=None
     if m:
         n=value_num(m.group(1))
         if n and 0<n<=100000:s.budget=n
@@ -72,6 +89,7 @@ def parse_turn(text,state):
         n=value_num((m or hour).group(1));n=n if m else n*60
         if n and n.is_integer() and 0<n<=1440:s.time_limit=int(n)
     guests=re.search(rf'{num}\s*(?:个人|位|人|people\b|persons?\b|guests?\b)',low)
+    if not guests:guests=re.search(rf'{num}\s+of\s+us\b',low)
     if not guests and awaiting=='guests':guests=re.fullmatch(rf'\s*{num}\s*',low)
     if guests:
         n=value_num(guests.group(1))
@@ -86,9 +104,16 @@ def parse_turn(text,state):
         if any(re.search(rf'(?:对|allerg\w*\s+(?:to\s+)?|avoid\s+){re.escape(w)}',low) or re.search(rf'{re.escape(w)}(?:过敏|[\s-]*allerg\w*)',low) for w in words):found.append(key)
     if found and not no_allergy:s.allergy_known=True;s.allergies=list(dict.fromkeys(s.allergies+found))
     if any(w in low for w in ['过敏','allerg']) and not found and not no_allergy and not s.allergies:s.extra_allergy=True;s.allergy_known=False
+    # Do not silently drop an unfamiliar item from a mixed allergy list.
+    allergy_list=re.search(r'\ballerg(?:ic|y|ies)\s+to\s+([a-z][a-z -]{0,100})(?=[.,;!?]|$)',low)
+    if allergy_list and not no_allergy:
+        clause=re.split(r'\s+and\s+(?:i|we|my|our)\b',allergy_list.group(1))[0]
+        names=[part.strip().removeprefix('some ') for part in re.split(r'\s+(?:and|or)\s+',clause)]
+        known={word.lower() for words in ALIASES.values() for word in words if word.isascii()}|{'fish','seafood'}
+        if any(name and name not in known and name.rstrip('s') not in known for name in names):s.extra_allergy=True;s.allergy_known=False
     if any(x in low for x in ['vegan','纯素']):s.dietary=list(dict.fromkeys(s.dietary+['vegan']));s.diet_known=True
     elif any(x in low for x in ['vegetarian','素食','吃素']):s.dietary=list(dict.fromkeys(s.dietary+['vegetarian']));s.diet_known=True
-    if any(x in low for x in ['不吃猪肉','不要猪肉','no pork','halal','清真']):s.dietary=list(dict.fromkeys(s.dietary+['no_pork']));s.diet_known=True
+    if any(x in low for x in ['不吃猪肉','不要猪肉','no pork',"don't eat pork",'do not eat pork','without pork','halal','清真']):s.dietary=list(dict.fromkeys(s.dietary+['no_pork']));s.diet_known=True
     if any(x in low for x in ['halal','清真']):s.dietary=list(dict.fromkeys(s.dietary+['halal_confirmation']))
     if any(x in low for x in ['轮椅','无障碍','wheelchair','step-free','step free']):s.step_free=True
     if any(x in low for x in ['有护照','持护照','持外国护照','拿着护照','外国护照','持有护照','with a passport','have a passport','foreign passport']):s.passport=True
@@ -104,6 +129,7 @@ def parse_turn(text,state):
     pay=[p for p in pay if not any(x in low for x in {'cash':['没有现金','没带现金','no cash'], 'alipay':['没有支付宝','no alipay'], 'wechat':['没有微信','no wechat'], 'card':['没有银行卡','no card']}[p])]
     if pay:s.payments=list(dict.fromkeys(s.payments+pay))
     cash_match=re.search(rf'(?:现金|cash)\s*(?:有|余额|剩|:|：|\s)*{num}\s*(?:元|块|yuan|cny)?',low)
+    if not cash_match:cash_match=re.search(rf'{num}\s*(?:元|块|yuan|cny|rmb)?\s*(?:in\s+cash|现金)',low)
     if cash_match:s.cash=value_num(cash_match.group(1))
     elif awaiting=='cash':
         m=re.fullmatch(rf'\s*{num}\s*(?:元|块|yuan|cny)?\s*',low)
@@ -148,6 +174,7 @@ def next_field(s):
         for f in ['city','origin','destination']:
             if not getattr(s,f):return f
     else:
+        if s.scenario=='food' and not s.city:return 'city'
         for f in ['budget','time_limit','guests']:
             if getattr(s,f) is None:return f
         if s.scenario=='food':
@@ -161,7 +188,15 @@ def next_field(s):
 
 @router.post('/turn')
 def turn(data:Turn):
-    state=parse_turn(data.text,data.state)
+    previous=data.state
+    incoming=new_request_scenario(data.text)
+    explicit_new=bool(re.search(r'换个|换一个|改主意|另一个|另外|重新|instead|different|new (?:task|request|topic)|switch',data.text,re.I))
+    switched=bool(previous.scenario and incoming and (incoming!=previous.scenario or explicit_new or bool(re.search(r'\b(?:i want|i need|i would like|i[\x27’]d like|find me|help me (?:find|plan))\b|我想|我需要|帮我找|我要',data.text,re.I)))) or bool(previous.unsupported and incoming and incoming!='unsupported')
+    if switched:
+        # Preserve durable safety preferences, but never carry a previous task's budget, time or destination.
+        previous=ChatState(city=previous.city,allergies=previous.allergies,allergy_known=previous.allergy_known,
+            dietary=previous.dietary,diet_known=previous.diet_known,extra_allergy=previous.extra_allergy,step_free=previous.step_free)
+    state=parse_turn(data.text,previous)
     # The optional configured model classifies an otherwise unclear first request.
     # It cannot set budget, allergies, payment, or perform an action.
     if not state.scenario and not state.unsupported and not data.state.awaiting:
@@ -178,7 +213,18 @@ def turn(data:Turn):
                 if isinstance(proposal,dict) and proposal.get('scenario') in ('food','ticket','transport'):state.scenario=proposal['scenario']
         except Exception:pass
     if state.unsupported:
-        return {'state':state.model_dump(),'ready':False,'message_en':'Hotel and flight booking are not connected. I can help with food, tickets and transport.','message_zh':'酒店和航班预订尚未接入。我可以先帮你处理点餐、购票和交通。'}
+        return {'state':state.model_dump(),'ready':False,'switched':switched,'message_en':'Hotel and flight booking are not connected. I can help with food, tickets and transport.','message_zh':'酒店和航班预订尚未接入。我可以先帮你处理点餐、购票和交通。'}
+    if state.scenario=='food' and state.city and next_field(state) not in (None, 'cash') and not state.food_search_offered:
+        state.food_search_offered=True;state.awaiting=None
+        en='I will search for restaurants in your city. Map results are places, not verified recommendations: check the menu, price and dietary requirements directly with the restaurant. Tell me your budget or other preferences whenever you wish.'
+        zh='我会先搜索你所在城市的餐厅。地图结果只是地点，并非已核实的推荐；请直接向餐厅核对菜单、价格和饮食要求。你可以随时补充预算或其他偏好。'
+        return {'state':state.model_dump(),'ready':False,'switched':switched,'mode':'food_search','message_en':en,'message_zh':zh}
+    if state.scenario=='ticket':
+        state.awaiting=None
+        tower=bool(re.search(r'shanghai tower|上海中心|上海之巅',state.request,re.I))
+        en=('For Shanghai Tower, the official visitor page is https://en.shanghaitower.com/shagnhai.html. It lists the observatory and official online ticket channels. Check the available time slots for your chosen date, the final total against your CNY budget, passport acceptance and name requirements, entry time, cancellation rules and payment before buying. Official contact: +86 21 2065 6999 (https://www.shanghaitower.com/contactus.html). I cannot see live prices or availability, or buy a ticket for you.' if tower else 'Before buying, check the venue’s official ticket page for the date and time, total price, availability, ID and passport requirements, refund rules and accepted payment. I cannot see live prices or availability or buy a ticket for you. Tell me the venue and city if you want help finding the official source.')
+        zh=('上海中心：官方观光页面 https://www.shanghaitower.com/shagnhai.html 列有观光厅和官方线上购票渠道。购买前请核实所选日期的场次、总价是否符合预算、外国护照及实名要求、入场时间、退改规则和支付方式。官方咨询电话：+86 21 2065 6999（https://www.shanghaitower.com/contactus.html）。我目前无法查看实时价格或余票，也不能代购。' if tower else '购票前请在场馆官方渠道核实日期场次、总价、余票、证件及护照要求、退改规则和支付方式。我目前无法查看实时价格或余票，也不能代购。告诉我场馆和城市，我可以帮你梳理官方渠道。')
+        return {'state':state.model_dump(),'ready':False,'switched':switched,'message_en':en,'message_zh':zh,'source_url':'https://en.shanghaitower.com/shagnhai.html' if tower else None,'source_checked':'2026-12-01' if tower else None}
     field=next_field(state);state.awaiting=field
     if field:
         en,zh=QUESTIONS[field]
@@ -187,7 +233,7 @@ def turn(data:Turn):
         en,zh=('I have your starting point and destination. I can search the map; please confirm the matching places before calculating routes.','已记下起点和终点。我可以查询地图，请先确认匹配的地点，再规划路线。')
     else:
         en,zh=('I have the key constraints. Review the summary, then we can find or check an actual option.','关键信息已记下。请看一下条件摘要，接下来可以查找或核对真实方案。')
-    return {'state':state.model_dump(),'ready':not field,'message_en':en,'message_zh':zh}
+    return {'state':state.model_dump(),'ready':not field,'switched':switched,'message_en':en,'message_zh':zh}
 
 @router.get('/places')
 def places(keyword:str,city:str):

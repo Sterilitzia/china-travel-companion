@@ -1,5 +1,5 @@
 import unittest
-from backend.chat import ChatState,Turn,turn
+from backend.chat import ChatState,Turn,turn,MerchantReply,merchant_reply
 
 class ChatTests(unittest.TestCase):
     def send(self,text,state=None):
@@ -65,6 +65,30 @@ class ChatTests(unittest.TestCase):
         r=self.send('I want dinner in Shanghai. My budget is 100 RMB and I have 60 RMB in cash.')
         self.assertEqual(r['state']['budget'],100);self.assertEqual(r['state']['cash'],60)
 
+    def test_reported_dish_price_does_not_change_budget(self):
+        a=self.send('I’m in Shanghai near the Bund. Find me dinner. My budget is 80 RMB, I’m vegetarian, and I’m allergic to peanuts.')
+        self.assertEqual(a['state']['near'],'外滩')
+        result=merchant_reply(MerchantReply(text='我确定没有花生，煎蘑菇38元，你要点吗？',state=ChatState.model_validate(a['state']),place='餐厅'))
+        self.assertTrue(result['recognized']);self.assertEqual(result['price'],38)
+        self.assertEqual(result['dish'],'煎蘑菇');self.assertIn('CNY 80',result['message_en'])
+        self.assertIn('cross-contact',result['message_en']);self.assertIn('not ordered',result['message_en'])
+        self.assertEqual(a['state']['budget'],80)
+        b=self.send('煎蘑菇38元',a['state']);self.assertEqual(b['state']['budget'],80)
+    def test_shared_equipment_is_not_described_as_safe(self):
+        state=ChatState(scenario='food',budget=80,allergies=['peanut'],allergy_known=True)
+        r=merchant_reply(MerchantReply(text='没有花生，但是共用锅具',state=state,place='餐厅'))
+        self.assertIn('do not treat this as safe',r['message_en'])
+    def test_over_budget_staff_quote(self):
+        state=ChatState(scenario='food',budget=80)
+        r=merchant_reply(MerchantReply(text='这个菜100元，你要点吗？',state=state,place='餐厅'))
+        self.assertIn('exceeds',r['message_en']);self.assertNotIn('within your total budget',r['message_en'])
+    def test_new_request_is_not_interpreted_as_staff_reply(self):
+        r=merchant_reply(MerchantReply(text='I want Shanghai Tower tickets',state=ChatState(scenario='food',budget=80),place='餐厅'))
+        self.assertFalse(r['recognized'])
+    def test_chinese_landmark_and_explicit_budget_change(self):
+        r=self.send('我在上海外滩附近想吃素，预算80元')
+        self.assertEqual(r['state']['near'],'外滩')
+        r=self.send('预算改成100元',r['state']);self.assertEqual(r['state']['budget'],100)
     def test_mixed_known_and_unknown_allergy_stays_unresolved(self):
         r=self.send('I want food in Shanghai. I am allergic to peanuts and kiwi.')
         self.assertIn('peanut',r['state']['allergies'])

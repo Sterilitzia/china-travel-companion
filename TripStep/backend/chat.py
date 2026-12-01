@@ -10,6 +10,7 @@ class ChatState(BaseModel):
     scenario:Literal['food','ticket','transport']|None=None
     request:str=Field(default='',max_length=4000)
     city:str|None=Field(default=None,max_length=80)
+    near:str|None=Field(default=None,max_length=120)
     origin:str|None=Field(default=None,max_length=120)
     destination:str|None=Field(default=None,max_length=120)
     budget:float|None=Field(default=None,gt=0,le=100000)
@@ -78,6 +79,7 @@ def parse_turn(text,state):
     if awaiting=='cash' and not any(x in low for x in ['预算','budget','最多','不超过']):m=None
     if not m and awaiting=='budget':m=re.fullmatch(rf'\s*{num}\s*',low)
     if m and re.search(r'^\s*(?:in\s+)?cash\b|^\s*现金', low[m.end():]):m=None
+    if m and s.budget is not None and awaiting!='budget' and not re.search(r'预算|budget|最多|不超过|under|within|up to',low):m=None
     if m:
         n=value_num(m.group(1))
         if n and 0<n<=100000:s.budget=n
@@ -139,6 +141,14 @@ def parse_turn(text,state):
     for word,city in cities.items():
         if word in low:s.city=city;break
     if awaiting=='city' and not s.city and 1<=len(raw)<=30:s.city=raw
+    if s.scenario=='food':
+        near=re.search(r'\bnear\s+(?:the\s+)?(.+?)(?:[.,;!?]|\s+(?:for|in|with|and)\b|$)',raw,re.I)
+        if not near:near=re.search(r'(?:在|靠近)?([^，。！？,]{1,30})(?:附近|旁边|周边)',raw)
+        if near:
+            value=near.group(1).strip(' ,，。')
+            value=re.sub(r'^(?:我在|我位于|位于|在|靠近)', '', value)
+            if s.city and value.startswith(s.city):value=value[len(s.city):]
+            s.near='外滩' if value.lower() in ('bund','the bund','外滩') else value
     # Capture explicit origin and destination; require map selection before using coordinates.
     route=re.search(r'(?:从|我在|在)\s*(.+?)\s*(?:到|去|前往|前去)\s*(.+?)(?:怎么走|怎么去|如何去|怎么到|怎么|，|,|。|？|\?|$)',raw)
     if not route:route=re.search(r'from\s+(.+?)\s+to\s+(.+?)(?:\?|,|\.|$)',raw,re.I)
@@ -216,8 +226,8 @@ def turn(data:Turn):
         return {'state':state.model_dump(),'ready':False,'switched':switched,'message_en':'Hotel and flight booking are not connected. I can help with food, tickets and transport.','message_zh':'酒店和航班预订尚未接入。我可以先帮你处理点餐、购票和交通。'}
     if state.scenario=='food' and state.city and next_field(state) not in (None, 'cash') and not state.food_search_offered:
         state.food_search_offered=True;state.awaiting=None
-        en='I will search for restaurants in your city. Map results are places, not verified recommendations: check the menu, price and dietary requirements directly with the restaurant. Tell me your budget or other preferences whenever you wish.'
-        zh='我会先搜索你所在城市的餐厅。地图结果只是地点，并非已核实的推荐；请直接向餐厅核对菜单、价格和饮食要求。你可以随时补充预算或其他偏好。'
+        en='I will search for restaurants near your specified location when available. Map results are places, not verified recommendations: check the menu, price and dietary requirements directly with the restaurant. Tell me your budget or other preferences whenever you wish.'
+        zh='我会优先搜索你指定地点附近的餐厅。地图结果只是地点，并非已核实的推荐；请直接向餐厅核对菜单、价格和饮食要求。你可以随时补充预算或其他偏好。'
         return {'state':state.model_dump(),'ready':False,'switched':switched,'mode':'food_search','message_en':en,'message_zh':zh}
     if state.scenario=='ticket':
         state.awaiting=None
@@ -234,6 +244,58 @@ def turn(data:Turn):
     else:
         en,zh=('I have the key constraints. Review the summary, then we can find or check an actual option.','关键信息已记下。请看一下条件摘要，接下来可以查找或核对真实方案。')
     return {'state':state.model_dump(),'ready':not field,'switched':switched,'message_en':en,'message_zh':zh}
+
+class MerchantReply(BaseModel):
+    text:str=Field(min_length=1,max_length=4000)
+    state:ChatState
+    place:str=Field(min_length=1,max_length=150)
+
+@router.post('/merchant-reply')
+def merchant_reply(data:MerchantReply):
+    """Interpret a reported staff reply without changing the traveller's profile."""
+    raw=data.text.strip();low=raw.lower();state=data.state
+    if new_request_scenario(raw) or re.search(r'预算|budget|我想换|change my',low):return {'recognized':False}
+    if not re.search(r'花生|过敏|素食|素的|素菜|蘑菇|菌菇|元|块|价|要点|要不要|下单|peanut|allerg|vegetarian|mushroom|(?:\d+\s*(?:cny|rmb|yuan))|order|staff|服务员|商家|店员|交叉|共用',low,re.I):return {'recognized':False}
+    match=re.search(r'(\d+(?:\.\d+)?)\s*(?:元|块|rmb\b|cny\b|yuan\b)',low)
+    amount=float(match.group(1)) if match else None
+    dish=re.search(r'(?:^|[，,。;；])\s*([\u4e00-\u9fffA-Za-z][\u4e00-\u9fffA-Za-z ]{0,20}?)\s*\d+(?:\.\d+)?\s*(?:元|块)',raw)
+    dish_name=dish.group(1).strip() if dish else None
+    en='I understand this as a message from the restaurant, relayed by you; I have not independently verified it.'
+    zh='我把这理解为你转述的餐厅回复，尚未独立核实。'
+    if re.search(r'没有花生|不含花生|no peanuts?',low) and not re.search(r'不确定|不清楚|无法确认|可能|maybe|not sure|uncertain',low):
+        en+=' The reported reply says there are no peanuts.'
+        zh+=' 转述内容表示没有花生。'
+    if amount is not None:
+        name=(dish_name or 'the item')
+        english_name={'煎蘑菇':'pan-fried mushrooms','炒蘑菇':'stir-fried mushrooms'}.get(name,name)
+        en+=f' The quoted price for {english_name} is CNY {amount:g}.'
+        zh+=f' {dish_name or "该菜品"}的报价是 {amount:g} 元。'
+        if state.budget is not None:
+            if amount<=state.budget:
+                en+=f' One quoted item is within your total budget of CNY {state.budget:g}; quantities and any extra fees are not known.'
+                zh+=f' 单份报价不超过你的总预算 {state.budget:g} 元；份数及其他费用尚未确认。'
+            else:
+                en+=f' This single quoted item exceeds your total budget of CNY {state.budget:g}.'
+                zh+=f' 单份报价已超过你的总预算 {state.budget:g} 元。'
+    if state.allergies or state.extra_allergy:
+        en+=' Even if staff say the dish has no allergens, that does not establish whether oil, cookware and preparation surfaces are shared. Please check cross-contact and all ingredients; if staff cannot confirm, choose another option.'
+        zh+=' 即使对方说菜里没有过敏原，也不能证明油、锅具和操作台没有交叉接触。请确认全部食材和共用设备；如果对方无法确认，请换一个选择。'
+    if (state.allergies or state.extra_allergy) and re.search(r'(?:共用|同一|同样).{0,12}(?:油|锅|厨具|设备|台面)|(?:锅|油|设备|台面).{0,12}共用|shared (?:oil|pans?|cookware|equipment)',low) and not re.search(r'不共用|没有共用|不会共用|not shared|no shared',low):
+        en+=' The reported shared equipment or oil may cause cross-contact: do not treat this as safe; ask for an alternative.'
+        zh+=' 转述内容提到共用设备或油，可能发生交叉接触：不要将其视为安全，请询问其他选择。'
+    if state.dietary:
+        en+=' Also check the ingredients and sauces meet your dietary requirements.'
+        zh+=' 还需确认食材和酱料符合你的饮食要求。'
+    en+=' I have not ordered or paid. After checking, you can decide whether to order directly with the restaurant.'
+    zh+=' 我没有下单或付款；核实后由你决定是否直接向餐厅点餐。'
+    return {'recognized':True,'message_en':en,'message_zh':zh,'price':amount,'dish':dish_name,
+        'card':{'zh':'谢谢。我对花生过敏，也吃素。请问这道菜的所有食材和酱料是否符合我的饮食要求？用油、锅具或操作台会与花生共用吗？如果不能确定，请告诉我。',
+                'en':'Thank you. I have a peanut allergy and eat vegetarian food. Do all ingredients and sauces meet my dietary needs? Are the oil, cookware or preparation surfaces shared with peanuts? Please tell me if you are unsure.'} if 'peanut' in state.allergies and 'vegetarian' in state.dietary else None}
+
+@router.get('/nearby')
+def nearby(keyword:str,location:str):
+    from .live import search_nearby
+    return search_nearby(keyword=keyword,location=location)
 
 @router.get('/places')
 def places(keyword:str,city:str):

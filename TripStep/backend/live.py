@@ -140,6 +140,27 @@ def update_task(id:str,data:Update,user=Depends(require_user)):
         task['version']+=1;persist(c,task)
     return public(task)
 
+
+def search_nearby(keyword:str,location:str):
+    """Real AMap nearby POIs; distance is straight-line, not walking distance."""
+    import re
+    if not keyword or len(keyword)>100 or not re.fullmatch(r'-?\d{1,3}\.\d{1,6},-?\d{1,2}\.\d{1,6}',location):
+        raise HTTPException(422,'Invalid search keyword or coordinates')
+    key=settings()['AMAP_KEY']
+    if not key:raise HTTPException(503,'Map key not configured / 未配置高德地图密钥')
+    try:
+        with httpx.Client(timeout=8,trust_env=False) as client:
+            response=client.get('https://restapi.amap.com/v3/place/around',params={'key':key,'location':location,'keywords':keyword,'radius':3000,'sortrule':'distance','offset':20,'page':1,'extensions':'base'})
+            response.raise_for_status();data=response.json()
+    except Exception:raise HTTPException(502,'Map service unavailable / 地图服务不可用')
+    if data.get('status')!='1':raise HTTPException(502,'Map request rejected; check API key permissions / 地图请求失败，请检查密钥权限')
+    places=[]
+    for p in data.get('pois',[]):
+        if isinstance(p,dict):
+            distance=p.get('distance');distance=int(distance) if isinstance(distance,(str,int)) and str(distance).isdigit() else None
+            places.append({'name':p.get('name',''),'address':p.get('address',''),'location':p.get('location',''),'city':p.get('cityname',''),'distance_m':distance})
+    return {'source':'AMap Web Service','retrieved_at':now(),'radius_m':3000,'places':places,'warning':'Distances are straight-line estimates; price, dietary safety, opening hours and availability are not verified.'}
+
 @router.get('/places')
 def search_places(keyword:str=Query(min_length=1,max_length=100),city:str=Query(min_length=1,max_length=80),user=Depends(require_user)):
     key=settings()['AMAP_KEY']

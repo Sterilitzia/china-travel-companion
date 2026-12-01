@@ -6,7 +6,7 @@ class ChatTests(unittest.TestCase):
         return turn(Turn(text=text,state=ChatState.model_validate(state or {}),language='zh'))
     def test_one_instruction_fills_real_constraints_without_default_cap(self):
         r=self.send('我在上海想吃素食午餐，对花生过敏，预算100元，45分钟，2人，可以用支付宝。')
-        s=r['state'];self.assertTrue(r['ready']);self.assertEqual(s['scenario'],'food');self.assertEqual(s['budget'],100)
+        s=r['state'];self.assertEqual(r['mode'],'food_search');self.assertEqual(s['scenario'],'food');self.assertEqual(s['budget'],100)
         self.assertEqual(s['time_limit'],45);self.assertEqual(s['guests'],2);self.assertEqual(s['city'],'上海')
         self.assertIn('peanut',s['allergies']);self.assertIn('vegetarian',s['dietary']);self.assertEqual(s['payments'],['alipay'])
     def test_missing_information_is_asked_not_guessed(self):
@@ -22,8 +22,8 @@ class ChatTests(unittest.TestCase):
         self.assertIn('人民广场',r['state']['origin']);self.assertEqual(r['state']['destination'],'东方明珠')
     def test_cash_balance_must_be_known(self):
         r=self.send('上海午餐 60元 45分钟 1人 没有过敏 没有忌口 支付宝和现金')
-        self.assertFalse(r['ready']);self.assertEqual(r['state']['awaiting'],'cash')
-        r=self.send('30元',r['state']);self.assertTrue(r['ready']);self.assertEqual(r['state']['budget'],60);self.assertEqual(r['state']['cash'],30)
+        self.assertFalse(r['ready']);self.assertEqual(r['mode'],'food_search');self.assertIsNone(r['state']['cash'])
+        r=self.send('cash 30 yuan',r['state']);self.assertEqual(r['state']['budget'],60);self.assertEqual(r['state']['cash'],30)
     def test_no_false_supported_hotel(self):
         r=self.send('帮我订上海酒店');self.assertFalse(r['ready']);self.assertTrue(r['state']['unsupported'])
     def test_passport_and_accessibility_are_extracted(self):
@@ -85,6 +85,22 @@ class ChatTests(unittest.TestCase):
     def test_new_request_is_not_interpreted_as_staff_reply(self):
         r=merchant_reply(MerchantReply(text='I want Shanghai Tower tickets',state=ChatState(scenario='food',budget=80),place='餐厅'))
         self.assertFalse(r['recognized'])
+    def test_curly_apostrophe_no_pork_and_landmark_are_preserved(self):
+        r=self.send('There are four of us near People’s Square. We have 300 RMB in total and only 45 minutes for lunch. Two of us don’t eat pork. What are our options?')
+        self.assertEqual(r['state']['near'],'人民广场');self.assertEqual(r['state']['guests'],4)
+        self.assertEqual(r['state']['pork_free_guests'],2);self.assertIn('no_pork',r['state']['dietary'])
+        r=self.send('shanghai',r['state']);self.assertEqual(r['mode'],'food_search')
+        self.assertEqual(r['state']['pork_free_guests'],2);self.assertEqual(r['state']['budget'],300)
+        r=self.send('pork cannot eat',r['state']);self.assertFalse(r['ready']);self.assertIsNone(r['state']['awaiting'])
+        self.assertIn('no_pork',r['state']['dietary'])
+    def test_pork_staff_reply_and_price_per_portion(self):
+        state=ChatState(scenario='food',budget=300,time_limit=45,guests=4,dietary=['no_pork'],diet_known=True,pork_free_guests=2)
+        r=merchant_reply(MerchantReply(text='你好，有猪肉，价格是30一份',state=state,place='餐厅'))
+        self.assertTrue(r['recognized']);self.assertEqual(r['price'],30)
+        self.assertIn('mentions pork',r['message_en']);self.assertIn('unclear',r['message_en'])
+        self.assertIn('CNY 120',r['message_en']);self.assertIn('hypothetical',r['message_en'])
+        self.assertIn('2 of us',r['card']['en']);self.assertIn('汤底',r['card']['zh'])
+        self.assertIn('not ordered',r['message_en'])
     def test_chinese_landmark_and_explicit_budget_change(self):
         r=self.send('我在上海外滩附近想吃素，预算80元')
         self.assertEqual(r['state']['near'],'外滩')
@@ -96,6 +112,6 @@ class ChatTests(unittest.TestCase):
         self.assertFalse(r['state']['allergy_known'])
     def test_unknown_allergen_is_not_dropped(self):
         r=self.send('上海吃饭，花生过敏，鱼过敏，素食，预算60元，30分钟，1人，支付宝')
-        self.assertTrue(r['ready']);self.assertIn('peanut',r['state']['allergies']);self.assertIn('fish',r['state']['allergies'])
+        self.assertEqual(r['mode'],'food_search');self.assertIn('peanut',r['state']['allergies']);self.assertIn('fish',r['state']['allergies'])
 
 if __name__=='__main__':unittest.main()

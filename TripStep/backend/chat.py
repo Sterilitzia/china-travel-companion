@@ -20,6 +20,7 @@ class ChatState(BaseModel):
     allergy_known:bool=False
     dietary:list[str]=Field(default_factory=list,max_length=15)
     diet_known:bool=False
+    pork_free_guests:int|None=Field(default=None,ge=1,le=20)
     payments:list[Literal['alipay','wechat','card','cash']]=Field(default_factory=list,max_length=4)
     cash:float|None=Field(default=None,ge=0,le=100000)
     step_free:bool=False
@@ -61,7 +62,7 @@ def new_request_scenario(text):
 
 
 def parse_turn(text,state):
-    s=state.model_copy(deep=True);raw=text.strip();low=raw.lower();awaiting=s.awaiting
+    s=state.model_copy(deep=True);raw=text.strip();low=raw.lower().replace('’',"'");awaiting=s.awaiting
     for original,replacement in {'alergia al maní':'peanut allergy','alergia a los cacahuetes':'peanut allergy','alergia a amendoim':'peanut allergy','allergie aux arachides':'peanut allergy','аллергия на арахис':'peanut allergy','मूंगफली से एलर्जी':'peanut allergy','حساسية الفول السوداني':'peanut allergy','ピーナッツアレルギー':'peanut allergy','땅콩 알레르기':'peanut allergy','vegetariano':'vegetarian','vegetariana':'vegetarian','végétarien':'vegetarian','вегетарианский':'vegetarian','शाकाहारी':'vegetarian','نباتي':'vegetarian','ベジタリアン':'vegetarian','채식':'vegetarian','sin cerdo':'no pork','sem carne de porco':'no pork','sans porc':'no pork','без свинины':'no pork','豚肉なし':'no pork','돼지고기 없이':'no pork','minutos':'minutes','минут':'minutes','मिनट':'minutes','دقيقة':'minutes'}.items():low=low.replace(original,replacement)
     num=r'(\d+(?:\.\d+)?|[零一二两三四五六七八九十百]+|(?:twenty|nineteen|eighteen|seventeen|sixteen|fifteen|fourteen|thirteen|twelve|eleven|ten|nine|eight|seven|six|five|four|three|two|one))'
     if not s.request:s.request=raw
@@ -115,7 +116,11 @@ def parse_turn(text,state):
         if any(name and name not in known and name.rstrip('s') not in known for name in names):s.extra_allergy=True;s.allergy_known=False
     if any(x in low for x in ['vegan','纯素']):s.dietary=list(dict.fromkeys(s.dietary+['vegan']));s.diet_known=True
     elif any(x in low for x in ['vegetarian','素食','吃素']):s.dietary=list(dict.fromkeys(s.dietary+['vegetarian']));s.diet_known=True
-    if any(x in low for x in ['不吃猪肉','不要猪肉','no pork',"don't eat pork",'do not eat pork','without pork','halal','清真']):s.dietary=list(dict.fromkeys(s.dietary+['no_pork']));s.diet_known=True
+    if any(x in low for x in ['不吃猪肉','不要猪肉','no pork',"don't eat pork",'do not eat pork','cannot eat pork',"can't eat pork",'pork cannot eat','pork can not eat','without pork','halal','清真']):s.dietary=list(dict.fromkeys(s.dietary+['no_pork']));s.diet_known=True
+    pork_count=re.search(rf'{num}\s*(?:of us|people|persons?|guests?|个人|人|位)\s*(?:don.t|do not|cannot|can.t|不|不能)\s*(?:eat\s*)?(?:猪肉|pork)',low)
+    if pork_count:
+        n=value_num(pork_count.group(1))
+        if n and n.is_integer() and 1<=n<=20:s.pork_free_guests=int(n)
     if any(x in low for x in ['halal','清真']):s.dietary=list(dict.fromkeys(s.dietary+['halal_confirmation']))
     if any(x in low for x in ['轮椅','无障碍','wheelchair','step-free','step free']):s.step_free=True
     if any(x in low for x in ['有护照','持护照','持外国护照','拿着护照','外国护照','持有护照','with a passport','have a passport','foreign passport']):s.passport=True
@@ -148,7 +153,8 @@ def parse_turn(text,state):
             value=near.group(1).strip(' ,，。')
             value=re.sub(r'^(?:我在|我位于|位于|在|靠近)', '', value)
             if s.city and value.startswith(s.city):value=value[len(s.city):]
-            s.near='外滩' if value.lower() in ('bund','the bund','外滩') else value
+            alias=value.lower().replace('’',"'")
+            s.near={'bund':'外滩','the bund':'外滩',"people's square":'人民广场','peoples square':'人民广场'}.get(alias,value)
     # Capture explicit origin and destination; require map selection before using coordinates.
     route=re.search(r'(?:从|我在|在)\s*(.+?)\s*(?:到|去|前往|前去)\s*(.+?)(?:怎么走|怎么去|如何去|怎么到|怎么|，|,|。|？|\?|$)',raw)
     if not route:route=re.search(r'from\s+(.+?)\s+to\s+(.+?)(?:\?|,|\.|$)',raw,re.I)
@@ -224,11 +230,17 @@ def turn(data:Turn):
         except Exception:pass
     if state.unsupported:
         return {'state':state.model_dump(),'ready':False,'switched':switched,'message_en':'Hotel and flight booking are not connected. I can help with food, tickets and transport.','message_zh':'酒店和航班预订尚未接入。我可以先帮你处理点餐、购票和交通。'}
-    if state.scenario=='food' and state.city and next_field(state) not in (None, 'cash') and not state.food_search_offered:
+    if state.scenario=='food' and state.city and not state.food_search_offered:
         state.food_search_offered=True;state.awaiting=None
         en='I will search for restaurants near your specified location when available. Map results are places, not verified recommendations: check the menu, price and dietary requirements directly with the restaurant. Tell me your budget or other preferences whenever you wish.'
         zh='我会优先搜索你指定地点附近的餐厅。地图结果只是地点，并非已核实的推荐；请直接向餐厅核对菜单、价格和饮食要求。你可以随时补充预算或其他偏好。'
         return {'state':state.model_dump(),'ready':False,'switched':switched,'mode':'food_search','message_en':en,'message_zh':zh}
+    if state.scenario=='food' and state.food_search_offered:
+        state.awaiting=None
+        changed=state.dietary!=previous.dietary or state.budget!=previous.budget or state.pork_free_guests!=previous.pork_free_guests
+        en=('I have updated your stated preferences. Ask me about the restaurant’s reply, or share another detail; I will keep your other conditions.' if changed else 'I can help interpret the restaurant’s reply and check it against your budget and dietary requirements. Tell me what the staff said, or ask a specific question.')
+        zh=('已更新你明确说出的条件，其他条件继续保留。可以问我店员的回复，或继续补充信息。' if changed else '我可以帮你理解店员的回复，并对照预算和饮食要求。请告诉我店员说了什么，或者提出具体问题。')
+        return {'state':state.model_dump(),'ready':False,'switched':switched,'message_en':en,'message_zh':zh}
     if state.scenario=='ticket':
         state.awaiting=None
         tower=bool(re.search(r'shanghai tower|上海中心|上海之巅',state.request,re.I))
@@ -256,7 +268,7 @@ def merchant_reply(data:MerchantReply):
     raw=data.text.strip();low=raw.lower();state=data.state
     if new_request_scenario(raw) or re.search(r'预算|budget|我想换|change my',low):return {'recognized':False}
     if not re.search(r'花生|过敏|素食|素的|素菜|蘑菇|菌菇|元|块|价|要点|要不要|下单|peanut|allerg|vegetarian|mushroom|(?:\d+\s*(?:cny|rmb|yuan))|order|staff|服务员|商家|店员|交叉|共用',low,re.I):return {'recognized':False}
-    match=re.search(r'(\d+(?:\.\d+)?)\s*(?:元|块|rmb\b|cny\b|yuan\b)',low)
+    match=re.search(r'(\d+(?:\.\d+)?)\s*(?:元|块|rmb\b|cny\b|yuan\b|(?:一|每|/)\s*份|per\s+(?:serving|portion)|each\b)',low)
     amount=float(match.group(1)) if match else None
     dish=re.search(r'(?:^|[，,。;；])\s*([\u4e00-\u9fffA-Za-z][\u4e00-\u9fffA-Za-z ]{0,20}?)\s*\d+(?:\.\d+)?\s*(?:元|块)',raw)
     dish_name=dish.group(1).strip() if dish else None
@@ -277,6 +289,17 @@ def merchant_reply(data:MerchantReply):
             else:
                 en+=f' This single quoted item exceeds your total budget of CNY {state.budget:g}.'
                 zh+=f' 单份报价已超过你的总预算 {state.budget:g} 元。'
+    pork_mentioned=bool(re.search(r'有猪肉|含猪肉|带猪肉|包含猪肉|contains? pork|has pork',low)) and not bool(re.search(r'没有猪肉|不含猪肉|不确定|不清楚|无法确认|maybe|not sure|uncertain|no pork',low))
+    if pork_mentioned:
+        en+=' The reported reply mentions pork; it is unclear whether this refers to a particular dish or the whole menu.'
+        zh+=' 转述的回复提到有猪肉，但不清楚是指某道菜还是整份菜单。'
+        if 'no_pork' in state.dietary:
+            en+=' Do not choose a pork-containing dish for the guests who avoid pork; ask the restaurant for pork-free options and check sauces and broth.'
+            zh+=' 不吃猪肉的客人不要选择含猪肉的菜；请询问无猪肉菜品，并核实酱料和汤底。'
+    if amount is not None and state.guests and re.search(r'(?:一|每|/)\s*份|per\s+(?:serving|portion)|each\b',low):
+        total=amount*state.guests
+        en+=f' If all {state.guests} guests each order one at that price, the hypothetical subtotal is CNY {total:g}, before fees; the actual order and suitable dishes are not confirmed.'
+        zh+=f' 假设{state.guests}人各点一份，餐费小计为{total:g}元，其他费用和实际点餐方案尚未确认。'
     if state.allergies or state.extra_allergy:
         en+=' Even if staff say the dish has no allergens, that does not establish whether oil, cookware and preparation surfaces are shared. Please check cross-contact and all ingredients; if staff cannot confirm, choose another option.'
         zh+=' 即使对方说菜里没有过敏原，也不能证明油、锅具和操作台没有交叉接触。请确认全部食材和共用设备；如果对方无法确认，请换一个选择。'
@@ -288,9 +311,18 @@ def merchant_reply(data:MerchantReply):
         zh+=' 还需确认食材和酱料符合你的饮食要求。'
     en+=' I have not ordered or paid. After checking, you can decide whether to order directly with the restaurant.'
     zh+=' 我没有下单或付款；核实后由你决定是否直接向餐厅点餐。'
-    return {'recognized':True,'message_en':en,'message_zh':zh,'price':amount,'dish':dish_name,
-        'card':{'zh':'谢谢。我对花生过敏，也吃素。请问这道菜的所有食材和酱料是否符合我的饮食要求？用油、锅具或操作台会与花生共用吗？如果不能确定，请告诉我。',
-                'en':'Thank you. I have a peanut allergy and eat vegetarian food. Do all ingredients and sauces meet my dietary needs? Are the oil, cookware or preparation surfaces shared with peanuts? Please tell me if you are unsure.'} if 'peanut' in state.allergies and 'vegetarian' in state.dietary else None}
+    card=None
+    if 'no_pork' in state.dietary:
+        count=state.pork_free_guests
+        who_zh=(f'我们有{count}位客人不吃猪肉。' if count else '我们有客人不吃猪肉。')
+        who_en=(f'{count} of us do not eat pork. ' if count else 'Some of us do not eat pork. ')
+        card={'zh':who_zh+'请问有哪些不含猪肉的菜？酱料和汤底是否含猪肉？每份多少钱，四人用餐大约需要多久？' if state.guests==4 else who_zh+'请问有哪些不含猪肉的菜？酱料和汤底是否含猪肉？每份多少钱，需要多久？',
+              'en':who_en+'Which dishes contain no pork, including in sauces and broth? What is the price per portion and how long will the meal take?'}
+    if 'peanut' in state.allergies and 'vegetarian' in state.dietary:
+        card={'zh':'谢谢。我对花生过敏，也吃素。请问这道菜的所有食材和酱料是否符合我的饮食要求？用油、锅具或操作台会与花生共用吗？如果不能确定，请告诉我。',
+              'en':'Thank you. I have a peanut allergy and eat vegetarian food. Do all ingredients and sauces meet my dietary needs? Are the oil, cookware or preparation surfaces shared with peanuts? Please tell me if you are unsure.'}
+    return {'recognized':True,'message_en':en,'message_zh':zh,'price':amount,'dish':dish_name,'card':card}
+
 
 @router.get('/nearby')
 def nearby(keyword:str,location:str):

@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.py[cod]
+.runtime/
+node_modules/
+*.log
+*.db
+*.db-*
+evaluation/live-*.json
+
+docs/*.png
+docs/*.jpg
+docs/*.jpeg
+evaluation/results.json

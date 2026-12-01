@@ -1,5 +1,7 @@
 import unittest
-from backend.chat import ChatState,Turn,turn,MerchantReply,merchant_reply
+from unittest.mock import patch
+from types import SimpleNamespace
+from backend.chat import ChatState,Turn,turn,MerchantReply,merchant_reply,AssistantRequest,assist
 
 class ChatTests(unittest.TestCase):
     def send(self,text,state=None):
@@ -101,6 +103,37 @@ class ChatTests(unittest.TestCase):
         self.assertIn('CNY 120',r['message_en']);self.assertIn('hypothetical',r['message_en'])
         self.assertIn('2 of us',r['card']['en']);self.assertIn('汤底',r['card']['zh'])
         self.assertIn('not ordered',r['message_en'])
+    @patch('backend.config.settings')
+    @patch('openai.OpenAI')
+    def test_model_assist_returns_answer_without_mutating_constraints(self,client,settings):
+        settings.return_value={'LLM_API_KEY':'test-only','LLM_BASE_URL':'https://example.invalid','LLM_MODEL':'test-model'}
+        client.return_value.chat.completions.create.return_value=SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='{"answer_en":"The staff mentioned pork.","answer_zh":"店员提到了猪肉。"}'))])
+        state=ChatState(scenario='food',budget=300,guests=4,dietary=['no_pork'],pork_free_guests=2)
+        r=assist(AssistantRequest(text='What did they say?',state=state,place='餐厅',last_staff='有猪肉'))
+        self.assertTrue(r['available']);self.assertIn('pork',r['answer_en'])
+        self.assertEqual(state.budget,300);self.assertEqual(state.pork_free_guests,2)
+        self.assertEqual(client.return_value.chat.completions.create.call_count,1)
+    @patch('backend.config.settings')
+    @patch('openai.OpenAI')
+    def test_model_failure_is_explicit_and_does_not_leak_error(self,client,settings):
+        settings.return_value={'LLM_API_KEY':'test-only','LLM_BASE_URL':'https://example.invalid','LLM_MODEL':'test-model'}
+        client.side_effect=RuntimeError('secret diagnostic')
+        r=assist(AssistantRequest(text='What did they say?',state=ChatState(),place='餐厅'))
+        self.assertFalse(r['available']);self.assertEqual(r['reason'],'model_unavailable')
+        self.assertNotIn('secret',str(r))
+    @patch('backend.config.settings')
+    @patch('openai.OpenAI')
+    def test_rate_limit_is_reported_without_details(self,client,settings):
+        settings.return_value={'LLM_API_KEY':'test-only','LLM_BASE_URL':'https://example.invalid','LLM_MODEL':'test-model'}
+        error=RuntimeError('sensitive provider diagnostic');error.status_code=429
+        client.side_effect=error
+        r=assist(AssistantRequest(text='Hello',state=ChatState()))
+        self.assertEqual(r['reason'],'rate_limited');self.assertNotIn('diagnostic',str(r))
+    @patch('backend.config.settings')
+    def test_missing_model_key_falls_back(self,settings):
+        settings.return_value={'LLM_API_KEY':''}
+        r=assist(AssistantRequest(text='What did they say?',state=ChatState()))
+        self.assertEqual(r['reason'],'not_configured')
     def test_chinese_landmark_and_explicit_budget_change(self):
         r=self.send('我在上海外滩附近想吃素，预算80元')
         self.assertEqual(r['state']['near'],'外滩')

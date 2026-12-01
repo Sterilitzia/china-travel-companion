@@ -45,15 +45,28 @@ Health Check Path：/api/health
 
 Environment 中添加：
 PYTHON_VERSION=3.11.11
-LLM_BASE_URL=https://open.bigmodel.cn/api/paas/v4/
-LLM_MODEL=glm-4.5-flash
-MENU_OCR_MODELS=glm-4.5v:fast,glm-4.6v-flash:fast,glm-4.1v-thinking-flash
-MENU_TRANSLATE_MODEL=glm-4.5-air
-LLM_API_KEY=从原项目 backend/.env 复制自己的值
+LLM_BASE_URL=https://openrouter.ai/api/v1
+LLM_MODEL=qwen/qwen3.5-9b
+LLM_VISION_MODEL=qwen/qwen3.5-9b
+MENU_OCR_MODELS=qwen/qwen3.5-9b,deepseek/deepseek-v4.1-flash
+MENU_TRANSLATE_MODEL=qwen/qwen3.5-9b
+LLM_API_KEY=OpenRouter 密钥（https://openrouter.ai/settings/keys）
 AMAP_KEY=从原项目 backend/.env 复制自己的值
 
 密钥仅填写在 Render Environment 页面，不提交到 GitHub。
 也可以使用 New → Blueprint，让 render.yaml 自动设置配置。
+
+## 本地运行
+
+在仓库根目录的 `.env` 中填写 `LLM_API_KEY`（OpenRouter）和 `AMAP_KEY`（该文件已被 .gitignore 忽略）。然后：
+
+```sh
+python -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app:app --reload --port 8000
+```
+
+打开 http://localhost:8000 。模型可在 `.env` 中换成任意 OpenRouter 模型 ID；改回智谱只需把 `LLM_BASE_URL` 设为 `https://open.bigmodel.cn/api/paas/v4/` 并换回 glm 模型名。
 
 ## 部署后确认
 

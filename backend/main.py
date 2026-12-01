@@ -19,6 +19,7 @@ from openai import OpenAI
 from pypinyin import lazy_pinyin
 from attractions import detect_attraction, wants_ticket, booking_answer, booking_info
 from brands import detect_brands, brand_for_query, brand_prompt, is_brand_store, unverified_brands, STORE_CATEGORIES
+from llm import OPENROUTER_BASE_URL, thinking_off
 from menu import (MENU_OCR_MODELS_DEFAULT, MENU_TRANSLATE_MODEL_DEFAULT, TRANSLATE_BATCH, TRANSLATE_FIRST_BATCH, TRANSLATE_WORKERS, MenuReadError,
                   ocr_menu_items, translate_menu_items, format_price_en, price_options, decode_image)
 
@@ -35,10 +36,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# 初始化大模型客户端（智谱兼容 OpenAI SDK）
+# 初始化大模型客户端（默认 OpenRouter，OpenAI 兼容接口；改 LLM_BASE_URL 可换回智谱等服务）
 client = OpenAI(
     api_key=os.getenv("LLM_API_KEY") or "local-time-only",
-    base_url=os.getenv("LLM_BASE_URL")
+    base_url=os.getenv("LLM_BASE_URL") or OPENROUTER_BASE_URL
 )
 
 # ============================================================
@@ -454,7 +455,7 @@ def translate_names(names: list[str]) -> dict[str, str]:
                 ],
                 temperature=0,
                 response_format={"type": "json_object"},
-                extra_body={"thinking": {"type": "disabled"}},
+                extra_body=thinking_off(client),
             )
             translations = json.loads(response.choices[0].message.content).get("translations") or {}
             for zh, en in translations.items():
@@ -1043,7 +1044,7 @@ def ensure_localized_card(result: dict, data: UserInput) -> dict:
             ],
             temperature=0,
             response_format={"type": "json_object"},
-            extra_body={"thinking": {"type": "disabled"}},
+            extra_body=thinking_off(client),
         )
         translated = json.loads(response.choices[0].message.content)
         if _clean_str(translated.get("source")) and _clean_str(translated.get("target")):
@@ -1184,7 +1185,7 @@ def parse_intent(data: UserInput):
     if answer:
         return {"code": 200, "data": localize_direct_answer(answer, data)}
     if not os.getenv("LLM_API_KEY"):
-        return {"code": 503, "data": {"status": "clarify", "question": "请先在 hackathon/backend/.env 配置模型密钥。日期和时间查询可直接使用。 / Configure your model key to use AI; date and time queries work without a key.", "quick_replies": ["今天几号", "现在几点", "其他"]}}
+        return {"code": 503, "data": {"status": "clarify", "question": "请先在项目根目录 .env 配置模型密钥。日期和时间查询可直接使用。 / Configure your model key to use AI; date and time queries work without a key.", "quick_replies": ["今天几号", "现在几点", "其他"]}}
     scenario = route_scenario(data.text, data.context)
     print(f"[路由] scenario: {scenario} | text: {data.text[:40]}")
     try:
@@ -1200,7 +1201,7 @@ def parse_intent(data: UserInput):
                 ]
             })
             response = client.chat.completions.create(
-                model="glm-4v-flash",
+                model=os.getenv("LLM_VISION_MODEL") or os.getenv("LLM_MODEL"),
                 messages=messages,
                 temperature=0.1
             )
@@ -1211,7 +1212,7 @@ def parse_intent(data: UserInput):
                 messages=messages,
                 temperature=0.1,
                 response_format={"type": "json_object"},
-                extra_body={"thinking": {"type": "disabled"}}
+                extra_body=thinking_off(client)
             )
 
         content = response.choices[0].message.content
@@ -1499,7 +1500,7 @@ async def parse_intent_stream(data: UserInput):
         return StreamingResponse(answer_stream(), media_type="text/event-stream")
     if not os.getenv("LLM_API_KEY"):
         def unconfigured_stream():
-            yield _sse({"final": {"status": "clarify", "question": "请先在 hackathon/backend/.env 配置模型密钥。 / Configure your model key to use AI.", "quick_replies": ["今天几号", "现在几点", "其他"]}})
+            yield _sse({"final": {"status": "clarify", "question": "请先在项目根目录 .env 配置模型密钥。 / Configure your model key to use AI.", "quick_replies": ["今天几号", "现在几点", "其他"]}})
             yield "data: [DONE]\n\n"
         return StreamingResponse(unconfigured_stream(), media_type="text/event-stream")
     scenario = route_scenario(data.text, data.context)
@@ -1516,7 +1517,7 @@ async def parse_intent_stream(data: UserInput):
                 messages=messages,
                 temperature=0.1,
                 response_format={"type": "json_object"},
-                extra_body={"thinking": {"type": "disabled"}},
+                extra_body=thinking_off(client),
                 stream=True,
             )
             for chunk in stream:

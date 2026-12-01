@@ -7,3 +7,5 @@ openai>=1.50,<4
 pypinyin>=0.53,<1
 pillow>=10,<13
 tzdata
+# SOCKS support for the HTTP client when all_proxy=socks5://... is set (e.g. a local Clash proxy)
+socksio>=1,<2

@@ -7,8 +7,10 @@ from typing import Iterator, Optional
 
 from PIL import Image, ImageOps
 
+from ..llm import provider, thinking_off
+
 # 按配置顺序尝试视觉模型；:fast 表示请求关闭思考模式。
-MENU_OCR_MODELS_DEFAULT = ("glm-4.5v:fast", "glm-4.6v-flash:fast", "glm-4.1v-thinking-flash")
+MENU_OCR_MODELS_DEFAULT = ("qwen/qwen3.5-9b", "deepseek/deepseek-v4.1-flash")
 
 # 送给视觉模型的图片最长边：太小读错字/编菜，太大没有收益
 OCR_IMAGE_SIZE = 2048
@@ -52,7 +54,7 @@ TRANSLATE_PROMPT = """你是中国菜单的英文翻译，读者是第一次来�
 
 TRANSLATE_BATCH = 20  # 边转写边翻译：攒够 20 个菜就送去翻译，游客不用等整张菜单读完才看到英文
 TRANSLATE_FIRST_BATCH = 8  # 第一批少一点：读出前几个菜就开始翻译，英文尽早出现
-MENU_TRANSLATE_MODEL_DEFAULT = "glm-4.5-air"
+MENU_TRANSLATE_MODEL_DEFAULT = "qwen/qwen3.5-9b"
 # 限制翻译并发，减少上游限流。
 TRANSLATE_WORKERS = 2
 
@@ -122,9 +124,11 @@ def menu_image_parts(img: Image.Image) -> list[Image.Image]:
 
 
 def _ocr_stream(client, model_spec: str, image_url: str, prompt: str):
-    """model_spec 形如 “glm-4.5v” 或 “glm-4.5v:fast”；:fast 表示关闭思考。"""
-    model, _, mode = model_spec.partition(":")
-    extra = {"extra_body": {"thinking": {"type": "disabled"}}} if mode == "fast" else {}
+    """model_spec 形如 “qwen/qwen3.5-9b” 或智谱的 “glm-4.5v:fast”；只去掉结尾的 :fast，保留 OpenRouter 的 :free 等后缀。
+    非智谱服务一律关闭思考。"""
+    fast = model_spec.endswith(":fast")
+    model = model_spec.removesuffix(":fast")
+    extra = {"extra_body": thinking_off(client)} if fast or provider(client) != "glm" else {}
     return client.with_options(timeout=25, max_retries=0).chat.completions.create(
         model=model,
         temperature=0.1,
@@ -152,7 +156,7 @@ def _read_part(client, models: tuple[str, ...], image_url: str, prompt: str) -> 
                 if not chunk.choices:
                     continue
                 delta = chunk.choices[0].delta
-                if getattr(delta, "reasoning_content", None):
+                if getattr(delta, "reasoning_content", None) or getattr(delta, "reasoning", None):
                     yield {"thinking": True}
                 buf += delta.content or ""
                 while "\n" in buf:
@@ -234,7 +238,7 @@ def _translate_stream(client, model: str, names: list[str]) -> Iterator[tuple[st
         model=model,
         temperature=0.1,
         stream=True,
-        extra_body={"thinking": {"type": "disabled"}},
+        extra_body=thinking_off(client),
         messages=[
             {"role": "system", "content": TRANSLATE_PROMPT},
             {"role": "user", "content": "\n".join(f"{i}. {n}" for i, n in enumerate(names, 1))},

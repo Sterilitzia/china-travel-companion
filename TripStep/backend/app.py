@@ -90,8 +90,8 @@ def read_menu(data:ImageInput):
         raise HTTPException(422,'Invalid image. Use JPEG/PNG/WebP under 6 MB and 24 megapixels / 图片无效或过大')
     conf=settings()
     if not conf['LLM_API_KEY']:raise HTTPException(503,'Menu vision requires a model key. Enter menu items manually / 视觉识别需要模型密钥，可手动录入')
-    from openai import OpenAI
-    client=OpenAI(api_key=conf['LLM_API_KEY'],base_url=conf['LLM_BASE_URL'],timeout=25,max_retries=0)
+    from .llm import make_client
+    client=make_client(conf,25)
     models=tuple(m.strip() for m in conf['MENU_OCR_MODELS'].split(',') if m.strip()) or MENU_OCR_MODELS_DEFAULT
     rows=[];partial=False
     try:

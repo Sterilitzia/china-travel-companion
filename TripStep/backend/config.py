@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 from dotenv import dotenv_values
+from .llm import OPENROUTER_BASE_URL, DEFAULT_MODEL
 
 ROOT = Path(__file__).resolve().parents[1]
 KEYS = ('LLM_API_KEY', 'LLM_BASE_URL', 'LLM_MODEL', 'MENU_OCR_MODELS', 'MENU_TRANSLATE_MODEL', 'AMAP_KEY')
@@ -13,6 +14,6 @@ def settings():
     path = Path(legacy_path) if legacy_path else None
     legacy = dotenv_values(path) if enabled and path and path.is_file() else {}
     values = {k: os.getenv(k) or local.get(k) or legacy.get(k) or '' for k in KEYS}
-    values['LLM_BASE_URL'] = values['LLM_BASE_URL'] or 'https://open.bigmodel.cn/api/paas/v4/'
-    values['LLM_MODEL'] = values['LLM_MODEL'] or 'glm-4.5-flash'
+    values['LLM_BASE_URL'] = values['LLM_BASE_URL'] or OPENROUTER_BASE_URL
+    values['LLM_MODEL'] = values['LLM_MODEL'] or DEFAULT_MODEL
     return values

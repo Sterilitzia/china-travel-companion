@@ -1,5 +1,5 @@
 """Actual user-entered information and live map lookup; no simulated provider execution."""
-import json,time,uuid
+import json,re,time,uuid
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel,Field
@@ -9,6 +9,7 @@ from .config import settings
 from .intent import extract,llm_proposal,LABELS
 from .engine import now,rules_for,evaluate
 from .models import Profile,Scenario
+from .transit import exit_label_en,station_exit_step,transit_legs,transit_notices,localize_places,localize_routes
 
 router=APIRouter(prefix='/api/live',tags=['real'])
 class RequestIn(BaseModel):
@@ -141,7 +142,7 @@ def update_task(id:str,data:Update,user=Depends(require_user)):
     return public(task)
 
 
-def search_nearby(keyword:str,location:str):
+def search_nearby(keyword:str,location:str,lang:str='en'):
     """Real AMap nearby POIs; distance is straight-line, not walking distance."""
     import re
     if not keyword or len(keyword)>100 or not re.fullmatch(r'-?\d{1,3}\.\d{1,6},-?\d{1,2}\.\d{1,6}',location):
@@ -159,10 +160,11 @@ def search_nearby(keyword:str,location:str):
         if isinstance(p,dict):
             distance=p.get('distance');distance=int(distance) if isinstance(distance,(str,int)) and str(distance).isdigit() else None
             places.append({'name':p.get('name',''),'address':p.get('address',''),'location':p.get('location',''),'city':p.get('cityname',''),'distance_m':distance})
+    localize_places(places,settings() if lang!='zh' else {})
     return {'source':'AMap Web Service','retrieved_at':now(),'radius_m':3000,'places':places,'warning':'Distances are straight-line estimates; price, dietary safety, opening hours and availability are not verified.'}
 
 @router.get('/places')
-def search_places(keyword:str=Query(min_length=1,max_length=100),city:str=Query(min_length=1,max_length=80),user=Depends(require_user)):
+def search_places(keyword:str=Query(min_length=1,max_length=100),city:str=Query(min_length=1,max_length=80),user=Depends(require_user),lang:str=Query(default='en',max_length=5)):
     key=settings()['AMAP_KEY']
     if not key:raise HTTPException(503,'Map key not configured / 未配置高德地图密钥')
     params={'key':key,'keywords':keyword,'city':city,'citylimit':'true','offset':10,'page':1,'extensions':'base'}
@@ -177,6 +179,7 @@ def search_places(keyword:str=Query(min_length=1,max_length=100),city:str=Query(
     for p in data.get('pois',[]):
         if isinstance(p,dict):
             result.append({'name':p.get('name',''),'address':p.get('address',''),'location':p.get('location',''),'city':p.get('cityname','')})
+    localize_places(result,settings() if lang!='zh' else {})
     return {'source':'AMap Web Service','retrieved_at':now(),'places':result,'warning':'Results do not verify price, food safety, availability or payment acceptance.'}
 
 class RouteRequest(BaseModel):
@@ -184,6 +187,7 @@ class RouteRequest(BaseModel):
     destination:str=Field(pattern=r'^-?\d{1,3}(?:\.\d{1,6})?,-?\d{1,2}(?:\.\d{1,6})?$')
     city:str=Field(min_length=1,max_length=80)
     mode:Literal['walk','transit']='transit'
+    language:str=Field(default='en',max_length=5)
 
 @router.post('/routes')
 def directions(req:RouteRequest,user=Depends(require_user)):
@@ -218,9 +222,22 @@ def directions(req:RouteRequest,user=Depends(require_user)):
                 walking=seg.get('walking') or {}
                 if isinstance(walking,dict) and number(walking.get('distance')):
                     steps.append('步行 '+str(walking.get('distance'))+' 米')
+                # AMap gives the entrance on the first metro ride and the exit on the last; transfers have neither.
+                entrance=station_exit_step(seg.get('entrance'),'entrance')
+                if entrance:steps.append(entrance)
                 for line in (seg.get('bus') or {}).get('buslines') or []:
                     if isinstance(line,dict):steps.append(str(line.get('name') or '')+' · '+str((line.get('departure_stop') or {}).get('name') or '')+' → '+str((line.get('arrival_stop') or {}).get('name') or ''))
+                leave=station_exit_step(seg.get('exit'),'exit')
+                if leave:steps.append(leave)
         cost=item.get('cost');cost=cost.get('transit_fee') if isinstance(cost,dict) else cost
-        results.append({'duration_min':round(duration/60) if duration is not None else None,'distance_m':distance,'cost_cny':number(cost),'steps':steps[:30]})
-    return {'source':'AMap Web Service','retrieved_at':now(),'mode':req.mode,'routes':results,
+        result={'duration_min':round(duration/60) if duration is not None else None,'distance_m':distance,'cost_cny':number(cost),'steps':steps[:30]}
+        if req.mode=='transit':
+            legs=transit_legs(item.get('segments'),req.city)
+            rides=[l for l in legs if l['kind']!='walk']
+            result.update(legs=legs,transfers=max(0,len(rides)-1),walk_m=round(sum(l['distance_m'] for l in legs if l['kind']=='walk')),
+                          notices=transit_notices(item))
+        results.append(result)
+    localize_routes(results,req.mode,settings() if req.language!='zh' else {})
+    taxi=number(route.get('taxi_cost')) if req.mode=='transit' else None
+    return {'source':'AMap Web Service','retrieved_at':now(),'mode':req.mode,'routes':results,'taxi_cost_cny':taxi,
             'warning':'Estimates may change. Confirm actual stops, fare, access and service hours before travel.'}

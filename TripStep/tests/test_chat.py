@@ -3,6 +3,11 @@ from unittest.mock import patch
 from types import SimpleNamespace
 from backend.chat import ChatState,Turn,turn,MerchantReply,merchant_reply,AssistantRequest,assist
 
+NO_MODEL={'LLM_API_KEY':'','LLM_BASE_URL':'','LLM_MODEL':'','MENU_OCR_MODELS':'','MENU_TRANSLATE_MODEL':'','AMAP_KEY':''}
+_offline=patch('backend.config.settings',return_value=NO_MODEL)
+def setUpModule():_offline.start()  # keep tests offline even when TripStep/.env has a real key
+def tearDownModule():_offline.stop()
+
 class ChatTests(unittest.TestCase):
     def send(self,text,state=None):
         return turn(Turn(text=text,state=ChatState.model_validate(state or {}),language='zh'))
@@ -22,6 +27,33 @@ class ChatTests(unittest.TestCase):
         r=self.send('我在上海人民广场，想去东方明珠怎么走？')
         self.assertTrue(r['ready']);self.assertEqual(r['state']['city'],'上海')
         self.assertIn('人民广场',r['state']['origin']);self.assertEqual(r['state']['destination'],'东方明珠')
+    def test_english_route_without_model_uses_regex(self):
+        r=self.send('im at fudan university and want to go to pudong aiport. give me a route')
+        self.assertEqual(r['state']['origin'],'fudan university');self.assertEqual(r['state']['destination'],'pudong aiport')
+        self.assertEqual(r['state']['awaiting'],'city')
+    @patch('backend.config.settings')
+    @patch('openai.OpenAI')
+    def test_model_fills_route_places_in_chinese(self,client,settings):
+        settings.return_value={**NO_MODEL,'LLM_API_KEY':'x','LLM_MODEL':'m'}
+        client.return_value.chat.completions.create.return_value=SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='{"city":"上海","origin":"复旦大学","destination":"浦东国际机场"}'))])
+        r=turn(Turn(text='im at fudan university and want to go to pudong aiport. give me a route',state=ChatState(),language='en'))
+        self.assertTrue(r['ready']);self.assertEqual((r['state']['city'],r['state']['origin'],r['state']['destination']),('上海','复旦大学','浦东国际机场'))
+    @patch('backend.config.settings')
+    @patch('openai.OpenAI')
+    def test_english_city_from_model_is_mapped_back_for_the_map_search(self,client,settings):
+        settings.return_value={**NO_MODEL,'LLM_API_KEY':'x','LLM_MODEL':'m'}
+        client.return_value.chat.completions.create.return_value=SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='{"city":"Shanghai","origin":"Fudan University","destination":"浦东国际机场","city_en":"Shanghai","origin_en":"Fudan University","destination_en":"Pudong Airport"}'))])
+        s=turn(Turn(text='im at fudan university and want to go to pudong airport',state=ChatState(),language='en'))['state']
+        self.assertEqual((s['city'],s['city_en']),('上海','Shanghai'))
+        self.assertEqual((s['origin'],s['origin_en']),('fudan university','Fudan University'))
+        self.assertEqual((s['destination'],s['destination_en']),('浦东国际机场','Pudong Airport'))
+    @patch('backend.config.settings')
+    @patch('openai.OpenAI')
+    def test_bad_model_output_keeps_regex_places(self,client,settings):
+        settings.return_value={**NO_MODEL,'LLM_API_KEY':'x','LLM_MODEL':'m'}
+        client.return_value.chat.completions.create.return_value=SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='not json'))])
+        r=turn(Turn(text='how do i get from the bund to shanghai tower?',state=ChatState(),language='en'))
+        self.assertEqual((r['state']['origin'],r['state']['destination']),('the bund','shanghai tower'))
     def test_cash_balance_must_be_known(self):
         r=self.send('上海午餐 60元 45分钟 1人 没有过敏 没有忌口 支付宝和现金')
         self.assertFalse(r['ready']);self.assertEqual(r['mode'],'food_search');self.assertIsNone(r['state']['cash'])

@@ -8,3 +8,5 @@ httpx>=0.27,<1
 # SOCKS support when all_proxy=socks5://... is set (e.g. a local Clash proxy)
 socksio>=1,<2
 pypinyin>=0.53,<1
+# Read-aloud voices (Microsoft Edge online TTS); browser voice is the fallback
+edge-tts>=7,<8

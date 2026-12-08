@@ -1,5 +1,6 @@
 import {createApp,ref,reactive,computed,onMounted,watch} from './vendor/vue.esm-browser.prod.js'
 import {languages,loadCatalogs,translate} from './i18n.js'
+import {readAloud} from './voice.js'
 await loadCatalogs()
 
 const icons={compass:'<circle cx="12" cy="12" r="9"/><path d="m16 8-2.5 5.5L8 16l2.5-5.5Z"/>',food:'<path d="M4 3v6c0 3 5 3 5 0V3M6.5 3v18M17 3c-4 4-4 9 0 9V3Zm0 9v9"/>',ticket:'<path d="M3 7h18v4a2 2 0 0 0 0 4v3H3v-3a2 2 0 0 0 0-4V7Z"/><path d="M15 7v11" stroke-dasharray="2 2"/>',transport:'<rect x="5" y="3" width="14" height="15" rx="4"/><path d="M5 11h14M9 4v7M7 21l2-3m8 3-2-3M9 15h.01M15 15h.01"/>',shield:'<path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6Z"/><path d="m8 12 3 3 5-6"/>',memory:'<rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/>',book:'<path d="M12 6c-3-3-7-3-10-2v15c4-1 7 0 10 2 3-2 6-3 10-2V4c-3-1-7-1-10 2Zm0 0v15"/>',chart:'<path d="M4 3v17h17M8 15V9m5 6V5m5 10v-4"/>',globe:'<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>',camera:'<path d="M8 5 6 8H3v12h18V8h-3l-2-3Z"/><circle cx="12" cy="13" r="4"/>',mic:'<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/>',check:'<path d="m5 12 4 4L19 6"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',wallet:'<rect x="3" y="6" width="18" height="14" rx="3"/><path d="M3 8V5c0-2 2-3 4-3h10v4m-1 5h5v5h-5Z"/>',spark:'<path d="m12 2 3 7 7 3-7 3-3 7-3-7-7-3 7-3Z"/>',refresh:'<path d="M20 7v5h-5M4 17v-5h5"/><path d="M5 8a8 8 0 0 1 13-4l2 3M4 17l2 3a8 8 0 0 0 13-4"/>',volume:'<path d="M11 4 5 9H2v6h3l6 5Zm4 4a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>',copy:'<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V3H3v13h5"/>',close:'<path d="m6 6 12 12M18 6 6 18"/>',download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>'}
@@ -56,7 +57,7 @@ createApp({components:{Icon},setup(){
   function checkLabel(check){const n=checkNames[check];return n?t(n[0],n[1]):check}
   function money(n){return new Intl.NumberFormat(lang.value==='zh'?'zh-CN':'en-US',{maximumFractionDigits:2}).format(n)}
   async function copyCard(){try{await navigator.clipboard.writeText(task.value.card.zh+'\n\n'+task.value.card.en);toast(t('Bilingual card copied','双语沟通卡已复制'))}catch{toast(t('Please select and copy the card text.','请选中卡片文字手动复制。'))}}
-  function speak(content,language){if(!('speechSynthesis'in window)){toast(t('Speech is unavailable in this browser.','当前浏览器不支持朗读。'));return}window.speechSynthesis.cancel();const utterance=new SpeechSynthesisUtterance(content);utterance.lang=language;utterance.rate=.9;window.speechSynthesis.speak(utterance)}
+  function speak(content,language){readAloud(content,language,()=>toast(t('Speech is unavailable in this browser.','当前浏览器不支持朗读。')))}
   function voice(){
     const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition
     if(!SpeechRecognition){toast(t('Voice input is unavailable. Please type your request.','当前浏览器不支持语音输入，请使用文字。'));return}

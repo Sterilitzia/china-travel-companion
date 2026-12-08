@@ -1,6 +1,7 @@
 import {createApp,ref,reactive,computed,onMounted,onUnmounted,watch,nextTick} from './vendor/vue.esm-browser.prod.js'
 import {languages,loadCatalogs,translate} from './i18n.js'
 import TravelChat from './chat.js'
+import {readAloud} from './voice.js'
 await loadCatalogs()
 const defaults=()=>({language:'en',city:'上海',budget:60,time_limit:45,guests:1,allergies:[],dietary:[],payments:['alipay','cash'],cash:60,passport:true,step_free:false})
 const cards=[
@@ -47,7 +48,7 @@ createApp({components:{TravelChat},setup(){
  function chooseMenu(item){candidate.name=item.zh;candidate.cost=null;info.value=t('Enter the confirmed CNY price and preparation time.','请填写向商家核实的人民币价格与耗时。');tab.value='task'}
  function voice(){const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;if(!Recognition){error.value=t('Voice input is not available in this browser.','当前浏览器不支持语音输入。');return}if(voiceActive.value){recognition?.stop();return}recognition=new Recognition();recognition.lang=languages.find(x=>x.code===lang.value)?.voice||'en-US';recognition.onstart=()=>voiceActive.value=true;recognition.onend=()=>voiceActive.value=false;recognition.onerror=()=>{voiceActive.value=false;error.value=t('Voice recognition failed. Please type.','语音识别失败，请使用文字。')};recognition.onresult=e=>{query.value=e.results[0][0].transcript;info.value=t('Please check the transcript.','请检查语音转写。')};recognition.start()}
  async function copy(){try{await navigator.clipboard.writeText(task.value.card.zh+'\n\n'+task.value.card.en);info.value=t('Communication card copied.','沟通卡已复制。')}catch{info.value=t('Select text to copy.','请手动选择并复制文字。')}}
- function speak(txt,code){if(!('speechSynthesis'in window))return;window.speechSynthesis.cancel();let u=new SpeechSynthesisUtterance(txt);u.lang=code;window.speechSynthesis.speak(u)}
+ function speak(txt,code){readAloud(txt,code)}
  function useHistory(item){task.value=item;Object.assign(profile,item.profile);query.value=item.intent.text;scenario.value=item.intent.scenario;if(item.candidate)Object.assign(candidate,item.candidate);tab.value='task';openWorkspace()}
  watch(lang,v=>{localStorage.setItem('tripstep-real-lang',v);document.documentElement.lang=v;document.documentElement.dir=v==='ar'?'rtl':'ltr';profile.language=v})
  onMounted(()=>{document.documentElement.lang=lang.value;document.documentElement.dir=lang.value==='ar'?'rtl':'ltr';session();timer=setInterval(()=>{if(screen.value==='home'&&!hover.value&&!document.hidden&&!authOpen.value&&!settingsOpen.value&&!matchMedia('(prefers-reduced-motion: reduce)').matches)flip(1)},7500)})

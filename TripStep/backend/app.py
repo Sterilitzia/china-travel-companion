@@ -44,6 +44,13 @@ async def conflict(request,exc):return JSONResponse({'detail':str(exc)},status_c
 @app.exception_handler(TransitionError)
 async def transition(request,exc):return JSONResponse({'detail':str(exc)},status_code=422)
 
+@app.get('/tripstep-ca.crt',include_in_schema=False)
+def local_ca():
+    # Public half of the local demo CA made by `run.py --lan`, so a phone can install it once.
+    path=ROOT/'.runtime/certs/ca.crt'
+    if not path.is_file():raise HTTPException(404,'No local certificate. Start with: python run.py --lan')
+    return FileResponse(path,media_type='application/x-x509-ca-cert',filename='tripstep-ca.crt')
+
 @app.get('/api/health')
 def health():
     conf=settings()

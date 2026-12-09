@@ -114,7 +114,7 @@ def communication_card(task):
         zh+=f" 我对{allergies_zh}过敏。请确认原料、酱汁、食用油及共用锅具的交叉接触风险；不确定请明确告诉我，先不要制作。"
         en+=f" I am allergic to {allergies_en}. Please check ingredients, sauces, cooking oil and shared-equipment cross-contact. If unsure, please tell me and do not prepare it yet."
     if p['dietary'] and task['intent']['scenario']=='food':
-        zh+=' 饮食要求：'+', '.join({'vegetarian':'素食','vegan':'纯素','no_pork':'不吃猪肉','halal_confirmation':'清真认证需核实'}.get(x,x) for x in p['dietary'])+'。'
+        zh+=' 饮食要求：'+', '.join({'vegetarian':'素食','vegan':'纯素','no_pork':'不吃猪肉','no_beef':'不吃牛肉','no_lamb':'不吃羊肉','no_chicken':'不吃鸡肉','no_duck':'不吃鸭肉','no_fish':'不吃鱼','no_shellfish':'不吃虾蟹贝类','no_offal':'不吃内脏','halal_confirmation':'清真认证需核实'}.get(x,x) for x in p['dietary'])+'。'
         en+=' Dietary requirements: '+', '.join(p['dietary'])+'.'
     if task['intent']['scenario']=='ticket':
         zh+=' 我使用外国护照。请确认是否需要预约、可用场次和入场证件。';en+=' I use a foreign passport. Please confirm reservation, available session and admission ID requirements.'

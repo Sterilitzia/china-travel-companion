@@ -14,7 +14,20 @@ from .intent import LABELS
 TAGS = ('pork', 'beef', 'lamb', 'chicken', 'duck', 'fish', 'shellfish', 'offal',
         'egg', 'milk', 'peanut', 'tree_nut', 'sesame', 'soy', 'gluten', 'alcohol')
 MEAT = {'pork', 'beef', 'lamb', 'chicken', 'duck', 'fish', 'shellfish', 'offal'}
-DIETS = ('vegetarian', 'vegan', 'no_pork', 'halal_confirmation')
+AVOID = ('pork', 'beef', 'lamb', 'chicken', 'duck', 'fish', 'shellfish', 'offal')  # "don't eat" choices: dietary code no_<tag>
+DIETS = ('vegetarian', 'vegan', 'halal_confirmation') + tuple('no_' + a for a in AVOID)
+# What a cook may use without it showing in the dish name, said on the order card next to "I don't eat …".
+HIDDEN = {'pork': [('猪油', 'lard')], 'beef': [('牛油', 'beef tallow'), ('牛肉汤', 'beef broth')], 'lamb': [('羊油', 'lamb fat')],
+          'chicken': [('鸡汤', 'chicken stock')], 'shellfish': [('蚝油', 'oyster sauce'), ('虾酱', 'shrimp paste')]}
+SPICE_WANT = {0: ('不辣', 'not spicy'), 1: ('微辣', 'mild'), 2: ('中辣', 'medium')}  # hottest the visitor wants; None / 3 = anything
+
+
+def avoided(dietary):
+    """Meat tags this visitor does not eat (halal includes pork)."""
+    out = [d[3:] for d in dietary if d.startswith('no_') and d[3:] in AVOID]
+    if 'halal_confirmation' in dietary and 'pork' not in out:
+        out.append('pork')
+    return sorted(set(out), key=AVOID.index)
 
 TAG_TEXT = {  # (zh, en)
     'pork': ('猪肉', 'pork'), 'beef': ('牛肉', 'beef'), 'lamb': ('羊肉', 'lamb'), 'chicken': ('鸡肉', 'chicken'),
@@ -157,8 +170,9 @@ def describe(names, conf, timeout=30):
         return {n: _CACHE[n] for n in names if n in _CACHE}
 
 
-def flags(tags, spicy, allergies, dietary):
-    """What to warn this visitor about for one dish. severity 'stop' = likely contains it, 'ask' = can't rule it out."""
+def flags(tags, spicy, allergies, dietary, spice=None):
+    """What to warn this visitor about for one dish. severity 'stop' = likely contains it, 'ask' = can't rule it out.
+    spice: the hottest the visitor wants (0 not spicy … 2 medium; None = anything)."""
     tags = set(tags)
     out = []
 
@@ -184,8 +198,16 @@ def flags(tags, spicy, allergies, dietary):
         animal = sorted(tags & {'egg', 'milk'})
         if animal:
             add('vegan', 'stop', '可能含' + '、'.join(TAG_TEXT[m][0] for m in animal), 'Likely contains ' + ', '.join(TAG_TEXT[m][1] for m in animal))
-    if ('no_pork' in dietary or 'halal_confirmation' in dietary) and 'pork' in tags and not veg:
-        add('no_pork', 'stop', '可能含猪肉', 'Likely contains pork')
+    if not veg:  # vegetarian already flags every meat
+        for a in avoided(dietary):
+            if a in tags:
+                add('no_' + a, 'stop', '可能含' + TAG_TEXT[a][0], 'Likely contains ' + TAG_TEXT[a][1])
+    if spice is not None and spice < 3 and spicy > spice:
+        want_zh, want_en = SPICE_WANT[spice]
+        if spice == 0 and spicy >= 3:  # the heat is the dish (水煮鱼, 毛血旺): asking for 不辣 rarely works
+            add('spice', 'stop', '这道菜本身就很辣，很难做成不辣', 'Very spicy by nature: hard to make it not spicy')
+        else:
+            add('spice', 'ask', f'比你要的辣，可以要求{want_zh}', f'Hotter than you want: ask for {want_zh} ({want_en})')
     if 'halal_confirmation' in dietary:
         if 'alcohol' in tags:
             add('halal_alcohol', 'stop', '可能含酒', 'Likely contains alcohol')
@@ -197,7 +219,7 @@ def flags(tags, spicy, allergies, dietary):
     return sorted(unique, key=lambda f: f['severity'] != 'stop')
 
 
-def check_items(items, allergies, dietary, conf):
+def check_items(items, allergies, dietary, conf, spice=None):
     names = [i['zh'] for i in items]
     model = describe(names, conf)
     result = []
@@ -206,17 +228,20 @@ def check_items(items, allergies, dietary, conf):
         tags = sorted(set(guess.get('tags', [])) | keyword_tags(item['zh']), key=TAGS.index)
         spicy = max(guess.get('spicy', 0), keyword_spicy(item['zh']))
         result.append({**item, 'en': guess.get('en'), 'desc': guess.get('desc', ''), 'tags': tags, 'spicy': spicy,
-                       'flags': flags(tags, spicy, allergies, dietary), 'described': bool(guess)})
+                       'flags': flags(tags, spicy, allergies, dietary, spice), 'described': bool(guess)})
     return result
 
 
 DIET_TEXT = {'vegetarian': ('我吃素，不吃肉、鱼、海鲜，也不要用肉汤或猪油。', 'I am vegetarian: no meat, fish or seafood, and no meat broth or lard.'),
              'vegan': ('我吃纯素，不吃肉、鱼、海鲜、蛋和奶制品。', 'I am vegan: no meat, fish, seafood, egg or dairy.'),
-             'no_pork': ('我不吃猪肉，也不要用猪油。', 'I do not eat pork, and no lard please.'),
              'halal_confirmation': ('我只吃清真食品，请告诉我这些菜是否清真。', 'I only eat halal food. Please tell me whether these dishes are halal.')}
 
 
-def order_card(items, allergies, dietary):
+def join_en(words):
+    return words[0] if len(words) == 1 else ', '.join(words[:-1]) + ' or ' + words[-1]
+
+
+def order_card(items, allergies, dietary, spice=None):
     """Chinese card for staff (with an English copy for the visitor). Built by code, never by the model."""
     lines_zh = [f"{i['zh']} × {i['qty']}" for i in items]
     lines_en = [f"{i.get('en') or i['zh']} × {i['qty']}" for i in items]
@@ -233,8 +258,29 @@ def order_card(items, allergies, dietary):
             if hit:
                 zh.append(f"「{i['zh']}」里可能有{'、'.join(LABELS[a][0] for a in hit)}，可以不放吗？做不到的话请告诉我。")
                 en.append(f"\"{i.get('en') or i['zh']}\" may contain {', '.join(LABELS[a][1] for a in hit)}. Can you leave it out? If not, please tell me.")
+    veg = 'vegetarian' in dietary or 'vegan' in dietary
     for d in dietary:
         if d in DIET_TEXT:
             zh.append(DIET_TEXT[d][0]); en.append(DIET_TEXT[d][1])
+    avoid = [] if veg else avoided(dietary)
+    if avoid:
+        names_zh, names_en = '、'.join(TAG_TEXT[a][0] for a in avoid), [TAG_TEXT[a][1] for a in avoid]
+        hidden = [h for a in avoid for h in HIDDEN.get(a, [])]
+        zh.append(f'我不吃{names_zh}' + ('，也不要用' + '、'.join(h[0] for h in hidden) if hidden else '') + '。')
+        en.append('I do not eat ' + join_en(names_en) + (', and no ' + join_en([h[1] for h in hidden]) + ' please' if hidden else '') + '.')
+        for i in items:  # a dish they picked anyway: ask, as for allergies
+            hit = [f['code'][3:] for f in i.get('flags', []) if f['severity'] == 'stop' and f['code'][3:] in avoid and f['code'].startswith('no_')]
+            if hit:
+                zh.append(f"「{i['zh']}」里可能有{'、'.join(TAG_TEXT[a][0] for a in hit)}，可以不放吗？做不到的话请告诉我。")
+                en.append(f"\"{i.get('en') or i['zh']}\" may contain {join_en([TAG_TEXT[a][1] for a in hit])}. Can you leave it out? If not, please tell me.")
+    if spice in SPICE_WANT:
+        want_zh, want_en = SPICE_WANT[spice]
+        zh.append('我不能吃辣，请都不要放辣椒和花椒。' if spice == 0 else f'我只能吃{want_zh}，请都做{want_zh}。')
+        en.append('I cannot eat spicy food: no chili or Sichuan pepper in anything, please.' if spice == 0
+                  else f'I can only eat {want_en} spice: please make everything {want_en}.')
+        hot = [i for i in items if (i.get('spicy') or 0) > spice]
+        if hot:
+            zh.append(f"「{'」「'.join(i['zh'] for i in hot)}」可以做成{want_zh}吗？做不到的话请告诉我。")
+            en.append(f"Can {join_en([i.get('en') or i['zh'] for i in hot])} be made {want_en}? If not, please tell me.")
     zh.append('谢谢！'); en.append('Thank you!')
     return {'zh': '\n'.join(zh), 'en': '\n'.join(en), 'lines_zh': lines_zh}

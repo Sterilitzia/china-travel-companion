@@ -24,6 +24,7 @@ class ChatState(BaseModel):
     dietary:list[str]=Field(default_factory=list,max_length=15)
     diet_known:bool=False
     pork_free_guests:int|None=Field(default=None,ge=1,le=20)
+    spice:int|None=Field(default=None,ge=0,le=3)
     payments:list[Literal['alipay','wechat','card','cash']]=Field(default_factory=list,max_length=4)
     cash:float|None=Field(default=None,ge=0,le=100000)
     step_free:bool=False
@@ -37,6 +38,28 @@ class Turn(BaseModel):
     text:str=Field(min_length=1,max_length=4000)
     state:ChatState=Field(default_factory=ChatState)
     language:Literal['en','zh','es','hi','ar','pt','fr','ru','ja','ko']='en'
+
+def spice_level(low):
+    """Hottest food the visitor wants, from what they typed: 0 not spicy, 1 mild, 2 medium, 3 anything; None if not said."""
+    if re.search(r"不(?:能|吃|要|太能)?(?:吃)?辣|免辣|别放辣|no spic|not spicy|non-spicy|can.?t (?:eat|handle|take) (?:spic|chil)|cannot (?:eat|handle) spic|no chil", low):return 0
+    if re.search(r'微辣|少辣|一点点辣|a (?:little|bit) spicy|mildly spicy|\bmild\b|little spice', low):return 1
+    if re.search(r'中辣|medium spic', low):return 2
+    if re.search(r'能吃辣|爱吃辣|喜欢辣|特辣|重辣|love spicy|like (?:it )?spicy|spicy is (?:fine|ok)|(?:extra|very) spicy', low):return 3
+    return None
+
+MEAT_WORDS=(('pork',('pork','猪肉')),('beef',('beef','牛肉')),('lamb',('lamb','mutton','羊肉')),('chicken',('chicken','鸡肉')),
+            ('duck',('duck','鸭肉','鸭')),('fish',('fish','鱼','seafood','海鲜')),('shellfish',('shellfish','shrimp','prawn','crab','虾','蟹','seafood','海鲜')),
+            ('offal',('offal','organ meat','内脏','下水')))
+_NOT_EAT=re.compile(r"(?:don'?t|do not|doesn'?t|does not|can'?t|cannot|never|no|without|avoid|不吃|不要|不能吃|不碰|忌)\s*(?:eat\s+)?([^.,;!?，。；！？]{0,40})")
+
+def avoided_meats(low):
+    """Meats the visitor says they don't eat ("no beef", "I don't eat pork or seafood", "不吃牛肉和羊肉")."""
+    found=[]
+    for m in _NOT_EAT.finditer(low):
+        part=m.group(1)
+        if re.search(r'allerg|过敏',part):continue  # "no shellfish allergy" is not a diet
+        found+=[meat for meat,words in MEAT_WORDS if any(re.search(rf'\b{w}\b',part) if w.isascii() else w in part for w in words)]
+    return list(dict.fromkeys(found))
 
 def value_num(s):
     try:return float(s)
@@ -120,6 +143,9 @@ def parse_turn(text,state):
     if any(x in low for x in ['vegan','纯素']):s.dietary=list(dict.fromkeys(s.dietary+['vegan']));s.diet_known=True
     elif any(x in low for x in ['vegetarian','素食','吃素']):s.dietary=list(dict.fromkeys(s.dietary+['vegetarian']));s.diet_known=True
     if any(x in low for x in ['不吃猪肉','不要猪肉','no pork',"don't eat pork",'do not eat pork','cannot eat pork',"can't eat pork",'pork cannot eat','pork can not eat','without pork','halal','清真']):s.dietary=list(dict.fromkeys(s.dietary+['no_pork']));s.diet_known=True
+    for meat in avoided_meats(low):s.dietary=list(dict.fromkeys(s.dietary+['no_'+meat]));s.diet_known=True
+    level=spice_level(low)
+    if level is not None:s.spice=level
     pork_count=re.search(rf'{num}\s*(?:of us|people|persons?|guests?|个人|人|位)\s*(?:don.t|do not|cannot|can.t|不|不能)\s*(?:eat\s*)?(?:猪肉|pork)',low)
     if pork_count:
         n=value_num(pork_count.group(1))

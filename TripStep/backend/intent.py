@@ -66,6 +66,8 @@ def extract(text, profile, scenario=None, proposal=None):
     elif any(s in lower for s in ['vegetarian','素食']): p.dietary.append('vegetarian')
     if any(s in lower for s in ['no pork','不吃猪肉','不要猪肉','halal','清真']):p.dietary.append('no_pork')
     if any(s in lower for s in ['halal','清真']):p.dietary.append('halal_confirmation')
+    from .chat import avoided_meats
+    p.dietary+=['no_'+m for m in avoided_meats(lower)]
     if any(s in lower for s in ['wheelchair','step-free','无障碍','轮椅']):p.step_free=True
     if any(s in lower for s in ['no passport','without passport','没带护照','没有护照']):p.passport=False
     if any(s in lower for s in ['only cash','cash only','只有现金','只用现金']):p.payments=['cash']
@@ -112,5 +114,5 @@ def _check_proposal(result):
         scenario: Literal['food','ticket','transport']
         destination: str | None=Field(default=None,max_length=160)
         allergies: list[str]=Field(default_factory=list,max_length=15)
-        dietary: list[Literal['vegetarian','vegan','no_pork','halal_confirmation']]=Field(default_factory=list,max_length=10)
+        dietary: list[Literal['vegetarian','vegan','halal_confirmation','no_pork','no_beef','no_lamb','no_chicken','no_duck','no_fish','no_shellfish','no_offal']]=Field(default_factory=list,max_length=11)
     return Proposal.model_validate(result).model_dump()

@@ -161,13 +161,15 @@ class MenuDish(BaseModel):
     en:str|None=Field(default=None,max_length=120)
     qty:int=Field(default=1,ge=1,le=20)
     flags:list[dict]=Field(default_factory=list,max_length=20)
+    spicy:int=Field(default=0,ge=0,le=3)
 
-Diet=Literal['vegetarian','vegan','no_pork','halal_confirmation']
+Diet=Literal['vegetarian','vegan','halal_confirmation','no_pork','no_beef','no_lamb','no_chicken','no_duck','no_fish','no_shellfish','no_offal']
 
 class MenuCheck(BaseModel):
     items:list[MenuDish]=Field(min_length=1,max_length=60)
     allergies:list[str]=Field(default_factory=list,max_length=15)
-    dietary:list[Diet]=Field(default_factory=list,max_length=4)
+    dietary:list[Diet]=Field(default_factory=list,max_length=11)
+    spice:int|None=Field(default=None,ge=0,le=3)  # hottest the visitor wants: 0 not spicy, 1 mild, 2 medium, 3 / None anything
 
 @app.post('/api/menu/check')
 def menu_check(data:MenuCheck):
@@ -178,11 +180,11 @@ def menu_check(data:MenuCheck):
     allergies=list(dict.fromkeys(normalize_allergen(a)[:40] for a in data.allergies if a.strip()))
     from .timing import span
     with span('model','menu-check'):
-        items=check_items([{'zh':i.zh,'price':i.price} for i in data.items],allergies,list(data.dietary),settings())
+        items=check_items([{'zh':i.zh,'price':i.price} for i in data.items],allergies,list(data.dietary),settings(),data.spice)
     for i in items:
         try:i['price_en']=format_price_en(i['price']) if i.get('price') else None
         except Exception:i['price_en']=i.get('price')
-    return {'items':items,'allergies':allergies,'dietary':list(data.dietary),
+    return {'items':items,'allergies':allergies,'dietary':list(data.dietary),'spice':data.spice,
         'note_en':'Flags are guesses from the dish name. The order card asks staff to confirm.',
         'note_zh':'标记是根据菜名推测的，点餐卡会请店员确认。'}
 
@@ -191,7 +193,7 @@ def menu_order(data:MenuCheck):
     from .menu_check import order_card
     from .intent import normalize_allergen
     allergies=list(dict.fromkeys(normalize_allergen(a)[:40] for a in data.allergies if a.strip()))
-    return order_card([i.model_dump() for i in data.items],allergies,list(data.dietary))
+    return order_card([i.model_dump() for i in data.items],allergies,list(data.dietary),data.spice)
 
 @app.get('/api/evaluation')
 def evaluation():

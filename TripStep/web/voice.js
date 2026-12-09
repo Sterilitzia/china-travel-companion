@@ -27,11 +27,18 @@ export function stopAloud(){
   if('speechSynthesis'in window)window.speechSynthesis.cancel()
 }
 
+const ttsUrl=(text,lang)=>'/api/tts?'+new URLSearchParams({text:text.trim().slice(0,400),lang})
+
+// Ask the server to make the audio now (it keeps the last 64), so a later readAloud() of the same text starts at once.
+export function prepareAloud(text,lang='zh-CN'){
+  if(text?.trim())fetch(ttsUrl(text,lang),{credentials:'same-origin'}).catch(()=>{})
+}
+
 export function readAloud(text,lang='zh-CN',onFail=()=>{}){
   stopAloud()
   if(!text?.trim())return
   // Create and play the Audio element inside the click handler, so phones allow playback.
-  const audio=new Audio('/api/tts?'+new URLSearchParams({text:text.trim().slice(0,400),lang}))
+  const audio=new Audio(ttsUrl(text,lang))
   current=audio
   let fellBack=false
   const fallback=()=>{if(fellBack||current!==audio)return;fellBack=true;current=null;if(!speakInBrowser(text,lang))onFail()}

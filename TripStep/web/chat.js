@@ -1,5 +1,5 @@
 import {ref,reactive,computed,watch,onMounted,onUpdated,onBeforeUnmount,nextTick} from './vendor/vue.esm-browser.prod.js'
-import {readAloud,stopAloud} from './voice.js'
+import {readAloud,stopAloud,prepareAloud} from './voice.js'
 import {listen,listenProblem} from './listen.js'
 
 const folder='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>'
@@ -140,6 +140,7 @@ export default {name:'TravelChat',components:{ShotFrame},props:['lang','user','i
  function driverSpeech(){const d=driver.value;if(d.kind==='order')return d.zh;return '师傅您好，请送我到'+d.name+(d.address?'，地址是'+d.address:'')+'。谢谢！'}
  async function copyDriver(){const d=driver.value;try{await navigator.clipboard.writeText(d.kind==='order'?d.zh:d.name+(d.address?' '+d.address:''));d.copied=true;setTimeout(()=>{if(driver.value)driver.value.copied=false},2000)}catch{}}
  window.addEventListener('resize',fitDriver)
+ watch(()=>driver.value&&driverSpeech(),text=>{if(text)prepareAloud(text,'zh-CN')})  // audio ready before "Read aloud" is tapped
  function readDriver(){const d=driver.value;d.noVoice=false;readAloud(driverSpeech(),'zh-CN',()=>{if(driver.value===d)d.noVoice=true})}
  const ALLERGY_CHOICES=[['peanut','Peanuts','花生'],['tree_nut','Tree nuts','坚果'],['shellfish','Shellfish','虾蟹贝类'],['egg','Egg','鸡蛋'],['milk','Dairy','乳制品'],['soy','Soy','大豆'],['gluten','Wheat / gluten','小麦／麸质'],['sesame','Sesame','芝麻']]
  const DIET_CHOICES=[['vegetarian','Vegetarian','素食'],['vegan','Vegan','纯素'],['no_pork','No pork','不吃猪肉'],['halal_confirmation','Halal','清真']]

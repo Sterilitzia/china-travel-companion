@@ -52,8 +52,18 @@ def trim_keyword(keyword):
     return trimmed if len(trimmed) >= 2 else whole  # nothing meaningful left: search what the model said
 
 
+_KEYWORDS = None
+
+
 def model_keyword(text, conf):
-    """Chinese keyword (and city) for an English hotel name; None when no model is available."""
+    """Chinese keyword (and city) for an English hotel name; None when no model is available. Answers are kept."""
+    global _KEYWORDS
+    if _KEYWORDS is None:
+        from .cache import Saved
+        _KEYWORDS = Saved('hotel_keywords')
+    known = _KEYWORDS.get(text.strip().lower())
+    if known:
+        return known[0], known[1]
     if not conf.get('LLM_API_KEY'):
         return None
     try:
@@ -67,7 +77,9 @@ def model_keyword(text, conf):
     except Exception:
         return None
     city = out.get('city') if isinstance(out.get('city'), str) and has_zh(out.get('city')) else None
-    return trim_keyword(out['keyword']), (city.removesuffix('市') if city else None)
+    answer = trim_keyword(out['keyword']), (city.removesuffix('市') if city else None)
+    _KEYWORDS[text.strip().lower()] = list(answer)
+    return answer
 
 
 def amap_text(key, keyword, city):

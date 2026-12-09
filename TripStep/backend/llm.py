@@ -58,8 +58,10 @@ def complete_json(conf, timeout, messages, *, max_tokens, temperature=0, validat
     for i, model in enumerate(model_chain(conf)):
         started = time.monotonic()
         try:
-            out = client.chat.completions.create(model=model, temperature=temperature, max_tokens=max_tokens,
-                                                 extra_body=thinking_off(client), messages=messages)
+            from .timing import span
+            with span('model', model):
+                out = client.chat.completions.create(model=model, temperature=temperature, max_tokens=max_tokens,
+                                                     extra_body=thinking_off(client), messages=messages)
             data = parse_json(out.choices[0].message.content)
             if validate:
                 validate(data)

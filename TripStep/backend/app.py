@@ -20,7 +20,10 @@ from contextlib import asynccontextmanager
 async def lifespan(_app):
     import threading
     from .screen import warm_up
-    threading.Thread(target=warm_up,daemon=True).start()  # load the OCR model now, not on the first screenshot
+    def warm():
+        warm_up()  # load the OCR model now, not on the first screenshot
+        import openai  # noqa: F401  (0.5 s on the first model call otherwise)
+    threading.Thread(target=warm,daemon=True).start()
     yield
 
 app=FastAPI(title='TripStep Action Agent',version='1.0.0',lifespan=lifespan)
@@ -35,6 +38,19 @@ app.include_router(live_router)
 app.include_router(chat_router)
 app.include_router(speech_router)
 app.include_router(screen_router)
+
+@app.middleware('http')
+async def timed(request:Request,call_next):
+    # Server-Timing: where the time went (Amap, models, OCR); see backend/timing.py and scripts/bench.py
+    if not request.url.path.startswith('/api'):return await call_next(request)
+    import time
+    from . import timing
+    spans=timing.start();began=time.perf_counter()
+    response=await call_next(request)
+    total=(time.perf_counter()-began)*1000
+    response.headers['Server-Timing']=timing.header(spans,total)
+    timing.log(request.method,request.url.path,response.status_code,spans,total)
+    return response
 
 @app.middleware('http')
 async def local_guard(request:Request,call_next):
@@ -123,7 +139,9 @@ def read_menu(data:ImageInput):
     models=tuple(m.strip() for m in conf['MENU_OCR_MODELS'].split(',') if m.strip()) or MENU_OCR_MODELS_DEFAULT
     from .menu_check import prefetch
     rows=[];partial=False;sent=0
+    from .timing import span
     try:
+      with span('model','menu-read'):
         for item in ocr_menu_items(client,models[:2],data.image):
             if 'zh' in item:
                 rows.append(item)
@@ -158,7 +176,9 @@ def menu_check(data:MenuCheck):
     from .intent import normalize_allergen
     from .legacy.menu import format_price_en
     allergies=list(dict.fromkeys(normalize_allergen(a)[:40] for a in data.allergies if a.strip()))
-    items=check_items([{'zh':i.zh,'price':i.price} for i in data.items],allergies,list(data.dietary),settings())
+    from .timing import span
+    with span('model','menu-check'):
+        items=check_items([{'zh':i.zh,'price':i.price} for i in data.items],allergies,list(data.dietary),settings())
     for i in items:
         try:i['price_en']=format_price_en(i['price']) if i.get('price') else None
         except Exception:i['price_en']=i.get('price')

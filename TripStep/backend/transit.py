@@ -201,8 +201,9 @@ def route_alerts(legs, now=None):
     return alerts
 
 
-_NOTICE_CACHE = {}
-_NAME_CACHE = {}
+from .cache import Saved
+_NOTICE_CACHE = Saved('notices')  # Chinese service notice → English, kept across restarts
+_NAME_CACHE = Saved('names', limit=20000)  # place / station / line names → English, kept across restarts
 _HAN = re.compile(r'[\u4e00-\u9fff]')
 
 NOTICE_PROMPT = ('Translate each Chinese public-transport service notice into plain, concise English for a foreign visitor. '
@@ -221,22 +222,37 @@ def _need_dict(value):
         raise ValueError('expected a JSON object')
 
 
+CHUNK = 10  # 21 place names: one call 2.2 s, three parallel calls of ≤10 1.6 s (median of 4; the time is spent writing)
+
+
 def _translate(texts, conf, prompt, cache, max_tokens, timeout):
-    """Chinese → English for a batch in one model call; returns {zh: en} for what is cached or translated, {} when no model / failure."""
+    """Chinese → English, in parallel calls of up to CHUNK texts; returns {zh: en} for what is cached or translated, {} when no model / failure."""
     todo = [t for t in dict.fromkeys(texts) if t and t not in cache]
     if todo and conf.get('LLM_API_KEY'):
-        try:
-            from .llm import complete_json
-            en = complete_json(conf, timeout, max_tokens=max_tokens, validate=_need_dict,
-                messages=[{'role': 'system', 'content': prompt},
-                          {'role': 'user', 'content': json.dumps({str(i): t for i, t in enumerate(todo, 1)}, ensure_ascii=False)}])
+        from .timing import carry, span
+
+        def chunk(part):
+            try:
+                from .llm import complete_json
+                en = complete_json(conf, timeout, max_tokens=max_tokens, validate=_need_dict,
+                    messages=[{'role': 'system', 'content': prompt},
+                              {'role': 'user', 'content': json.dumps({str(i): t for i, t in enumerate(part, 1)}, ensure_ascii=False)}])
+            except Exception:
+                return
             # Numbered answers: one missing or bad item never loses the others.
-            for i, zh in enumerate(todo, 1):
+            for i, zh in enumerate(part, 1):
                 text = en.get(str(i)) if isinstance(en, dict) else None
                 if isinstance(text, str) and re.search(r'[A-Za-z]', text) and not _HAN.search(text):
                     cache[zh] = text.strip()[:600]
-        except Exception:
-            pass
+
+        parts = [todo[i:i + CHUNK] for i in range(0, len(todo), CHUNK)]
+        with span('translate', f'{len(todo)} new'):
+            if len(parts) == 1:
+                chunk(parts[0])
+            else:
+                from concurrent.futures import ThreadPoolExecutor
+                with ThreadPoolExecutor(len(parts)) as pool:
+                    list(pool.map(carry(chunk), parts))
     return {t: cache[t] for t in texts if t in cache}
 
 

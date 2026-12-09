@@ -58,7 +58,9 @@ async def tts(text: str = Query(min_length=1, max_length=MAX_CHARS), lang: str =
     audio = _CACHE.get(key)
     if audio is None:
         try:
-            audio = await asyncio.wait_for(synthesize(key[1], voice), TIMEOUT_S)
+            from .timing import span
+            with span('tts', voice):
+                audio = await asyncio.wait_for(synthesize(key[1], voice), TIMEOUT_S)
         except Exception as e:
             raise HTTPException(502, f'Speech service unavailable: {type(e).__name__}')
         if not audio:
@@ -119,9 +121,11 @@ def transcribe(data, conf):
     for model in stt_models(conf):
         started = time.monotonic()
         try:
-            out = client.chat.completions.create(model=model, temperature=0, max_tokens=400, extra_body=thinking_off(client), messages=[
-                {'role': 'system', 'content': STT_PROMPT},
-                {'role': 'user', 'content': [{'type': 'input_audio', 'input_audio': {'data': audio, 'format': 'wav'}}]}])
+            from .timing import span
+            with span('model', model):
+                out = client.chat.completions.create(model=model, temperature=0, max_tokens=400, extra_body=thinking_off(client), messages=[
+                    {'role': 'system', 'content': STT_PROMPT},
+                    {'role': 'user', 'content': [{'type': 'input_audio', 'input_audio': {'data': audio, 'format': 'wav'}}]}])
             return clean_transcript(out.choices[0].message.content), model
         except Exception as error:
             last = error

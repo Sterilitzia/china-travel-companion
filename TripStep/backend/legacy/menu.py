@@ -218,7 +218,8 @@ def ocr_menu_items(client, models: tuple[str, ...], image_url: str) -> Iterator[
 # 第二步：翻译（文本模型，分批）
 # ============================================================
 # 菜名 → 译文的进程内缓存：同一张菜单再拍一次、不同菜单里的常见菜（蛋炒饭、云吞面）都不用再调模型
-_TRANSLATION_CACHE: dict[str, dict] = {}
+from ..cache import Saved
+_TRANSLATION_CACHE: dict[str, dict] = Saved('menu_names')  # kept across restarts
 
 
 def _parse_translation_line(line: str, names: list[str]) -> Optional[tuple[str, dict]]:

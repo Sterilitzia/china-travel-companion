@@ -8,6 +8,7 @@ import base64
 import hashlib
 import io
 import re
+import os
 import threading
 import time
 from collections import OrderedDict
@@ -39,7 +40,11 @@ def ocr_engine():
     with _engine_lock:
         if _engine is None:
             from rapidocr import RapidOCR
-            _engine = RapidOCR(params={'Global.log_level': 'warning'})
+            # Measured on a 1206×2622 screenshot: all 16 threads 2.6 s, 8 threads 1.8 s (too many threads fight), and
+            # screenshots are never upside down, so the text-direction check is skipped (1.7 s, same text).
+            threads = max(2, min(8, (os.cpu_count() or 4) // 2))
+            _engine = RapidOCR(params={'Global.log_level': 'warning', 'Global.use_cls': False,
+                                       'EngineConfig.onnxruntime.intra_op_num_threads': threads})
         return _engine
 
 
@@ -68,7 +73,9 @@ def read_text(img):
     scale = min(1.0, OCR_WIDTH / img.width)
     small = img.resize((round(img.width * scale), round(img.height * scale)), Image.LANCZOS) if scale < 1 else img
     import numpy as np
-    result = ocr_engine()(np.asarray(small))
+    from .timing import span
+    with span('ocr'):
+        result = ocr_engine()(np.asarray(small))
     rows = []
     for pts, text, score in zip(result.boxes if result.boxes is not None else [], result.txts or [], result.scores or []):
         text = str(text).strip()
@@ -219,7 +226,8 @@ def translate_labels(rows, key, conf):
     labels = {}
     if batches:
         with ThreadPoolExecutor(len(batches)) as pool:
-            for part in pool.map(lambda b: _safe_batch(b, conf), batches):
+            from .timing import carry
+            for part in pool.map(carry(lambda b: _safe_batch(b, conf)), batches):
                 labels.update(part)
     if labels or not todo:
         with _CACHE_LOCK:
@@ -293,8 +301,9 @@ def read_screen(data: ScreenInput):
     if conf['LLM_API_KEY']:
         lang, goal = data.lang[:2], data.goal.strip()
         with ThreadPoolExecutor(2) as pool:  # labels and the guide answer run side by side
-            labelling = pool.submit(translate_labels, rows, key, conf) if lang != 'zh' else None
-            guiding = pool.submit(guide, img, rows, goal, [d[:120] for d in data.done], lang, conf)
+            from .timing import carry
+            labelling = pool.submit(carry(translate_labels), rows, key, conf) if lang != 'zh' else None
+            guiding = pool.submit(carry(guide), img, rows, goal, [d[:120] for d in data.done], lang, conf)
             try:
                 answer = guiding.result()
             except Exception:

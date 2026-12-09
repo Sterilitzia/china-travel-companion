@@ -17,6 +17,8 @@ DEPS=ROOT/'.runtime/python-deps'
 if DEPS.is_dir():sys.path.insert(0,str(DEPS))
 
 CERTS=ROOT/'.runtime/certs'
+# Model answers (English names, notices, dish checks) and place lookups are kept here across restarts; see backend/cache.py
+os.environ.setdefault('TRIPSTEP_CACHE_DIR',str(ROOT/'.runtime/cache'))
 
 def lan_ips():
     """IPv4 addresses a phone on the same wifi can reach (skips loopback, link-local and proxy TUN ranges)."""

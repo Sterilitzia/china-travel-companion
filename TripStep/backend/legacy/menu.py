@@ -10,13 +10,15 @@ from PIL import Image, ImageOps
 from ..llm import provider, thinking_off
 
 # 按配置顺序尝试视觉模型；:fast 表示请求关闭思考模式。
-MENU_OCR_MODELS_DEFAULT = ("qwen/qwen3.5-9b", "deepseek/deepseek-v4.1-flash")
+MENU_OCR_MODELS_DEFAULT = ("deepseek/deepseek-v4.1-flash", "qwen/qwen3.5-9b")
 
 # 送给视觉模型的图片最长边：太小读错字/编菜，太大没有收益
 OCR_IMAGE_SIZE = 2048
 # 宽高比 ≥ 这个值的横幅照片（一整面墙的菜单板、多栏价目表）竖切成 STRIP_COUNT 条分别读：
 # 每条的字更大，模型也不会只读中间一块。竖排的单张菜单（一行一个菜，菜名和价格隔得很远）不切，切了每行都会断开
-LANDSCAPE_RATIO = 1.2
+# Only real panoramas get cut into strips: on normal photos (even wide 3-column menus) the whole image reads
+# better — strips cut names/prices at their edges (test 2026-12-09: whole 44/44 prices, strips 34/44 + 11 half-names).
+LANDSCAPE_RATIO = 2.2
 STRIP_COUNT = 3
 STRIP_OVERLAP = 0.2  # 相邻两条重叠 20%：被一条切断的那一栏，在另一条里是完整的
 # 切条读出来的菜少于这个数 → 多半是一整张横向表格被切断了，整张再读一遍

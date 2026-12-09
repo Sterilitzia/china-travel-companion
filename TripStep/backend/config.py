@@ -5,7 +5,7 @@ from dotenv import dotenv_values
 from .llm import OPENROUTER_BASE_URL, DEFAULT_MODEL
 
 ROOT = Path(__file__).resolve().parents[1]
-KEYS = ('LLM_API_KEY', 'LLM_BASE_URL', 'LLM_MODEL', 'LLM_FALLBACK_MODELS', 'MENU_OCR_MODELS', 'MENU_TRANSLATE_MODEL', 'AMAP_KEY')
+KEYS = ('LLM_API_KEY', 'LLM_BASE_URL', 'LLM_MODEL', 'LLM_FALLBACK_MODELS', 'MENU_OCR_MODELS', 'MENU_CHECK_MODELS', 'MENU_TRANSLATE_MODEL', 'AMAP_KEY')
 
 def settings():
     local = dotenv_values(ROOT / '.env') if (ROOT / '.env').is_file() else {}

@@ -1,10 +1,12 @@
 import json
+import re
 import os
 from pathlib import Path
 from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from typing import Literal
 from pydantic import BaseModel, Field
 from .config import ROOT, settings
 from .models import TaskInput, EventInput
@@ -92,6 +94,12 @@ def forget_profile(id:str):
 class ImageInput(BaseModel):
     image: str=Field(max_length=8_100_000)
 
+def drop_fragments(rows):
+    """Remove cut-off copies (\"水晶虾\" with no price when \"水晶虾饺 200\" was also read)."""
+    def has_price(r):return bool(re.search(r'[0-9]',str(r.get('price') or '')))
+    names=[r['zh'] for r in rows]
+    return [r for r in rows if has_price(r) or not any(n!=r['zh'] and n.startswith(r['zh']) for n in names)]
+
 @app.post('/api/menu/read')
 def read_menu(data:ImageInput):
     from .legacy.menu import decode_image, ocr_menu_items, MENU_OCR_MODELS_DEFAULT
@@ -102,17 +110,57 @@ def read_menu(data:ImageInput):
     from .llm import make_client
     client=make_client(conf,25)
     models=tuple(m.strip() for m in conf['MENU_OCR_MODELS'].split(',') if m.strip()) or MENU_OCR_MODELS_DEFAULT
-    rows=[];partial=False
+    from .menu_check import prefetch
+    rows=[];partial=False;sent=0
     try:
         for item in ocr_menu_items(client,models[:2],data.image):
             if 'zh' in item:
                 rows.append(item)
+                if len(rows)-sent>=6:prefetch([r['zh'] for r in rows[sent:]],conf);sent=len(rows)  # check dishes while the rest is read
                 if len(rows)>=60:partial=True;break
     except Exception:
         if not rows:raise HTTPException(502,'Vision unavailable. Retry or enter manually / 视觉服务不可用，请重试或手动输入')
         partial=True
+    rows=drop_fragments(rows)
+    prefetch([r['zh'] for r in rows],conf)
     return {'items':rows,'partial':partial,'source':'model_transcription_unverified',
         'warning':'Confirm each name and CNY price before planning. Ingredients, allergy safety, time and payment acceptance are unknown / 请核对菜名与人民币价格，配料及过敏安全、耗时、支付能力未知'}
+
+class MenuDish(BaseModel):
+    zh:str=Field(min_length=1,max_length=80)
+    price:str|None=Field(default=None,max_length=80)
+    en:str|None=Field(default=None,max_length=120)
+    qty:int=Field(default=1,ge=1,le=20)
+    flags:list[dict]=Field(default_factory=list,max_length=20)
+
+Diet=Literal['vegetarian','vegan','no_pork','halal_confirmation']
+
+class MenuCheck(BaseModel):
+    items:list[MenuDish]=Field(min_length=1,max_length=60)
+    allergies:list[str]=Field(default_factory=list,max_length=15)
+    dietary:list[Diet]=Field(default_factory=list,max_length=4)
+
+@app.post('/api/menu/check')
+def menu_check(data:MenuCheck):
+    """English, ingredient tags and diet flags for each dish (model suggests tags, code flags them)."""
+    from .menu_check import check_items
+    from .intent import normalize_allergen
+    from .legacy.menu import format_price_en
+    allergies=list(dict.fromkeys(normalize_allergen(a)[:40] for a in data.allergies if a.strip()))
+    items=check_items([{'zh':i.zh,'price':i.price} for i in data.items],allergies,list(data.dietary),settings())
+    for i in items:
+        try:i['price_en']=format_price_en(i['price']) if i.get('price') else None
+        except Exception:i['price_en']=i.get('price')
+    return {'items':items,'allergies':allergies,'dietary':list(data.dietary),
+        'note_en':'Flags are guesses from the dish name. The order card asks staff to confirm.',
+        'note_zh':'标记是根据菜名推测的，点餐卡会请店员确认。'}
+
+@app.post('/api/menu/order')
+def menu_order(data:MenuCheck):
+    from .menu_check import order_card
+    from .intent import normalize_allergen
+    allergies=list(dict.fromkeys(normalize_allergen(a)[:40] for a in data.allergies if a.strip()))
+    return order_card([i.model_dump() for i in data.items],allergies,list(data.dietary))
 
 @app.get('/api/evaluation')
 def evaluation():

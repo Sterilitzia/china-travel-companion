@@ -186,3 +186,20 @@
 .shot-peek{position:fixed;left:12px;right:12px;bottom:calc(16px + env(safe-area-inset-bottom,0px));max-width:560px;margin:0 auto;z-index:1001;display:grid;gap:4px;padding:10px 12px;border-radius:12px;background:#13283f;color:#fff;font-size:14px;line-height:1.45;box-shadow:0 8px 24px -8px #000a;cursor:pointer}
 .shot-peek b{font-weight:700;color:#ffd58a}
 .shot-hint{margin:0;padding:6px 12px;background:#e8f3ff;color:#1f4e79;font-size:11.5px;line-height:1.45;font-weight:700}
+
+.tl-pay{margin:4px 0;border-radius:11px;background:#fffaf0;border:1px solid #f1dfb8;font-size:12px;color:#4b5d73}
+.tl-pay summary{display:flex;align-items:center;gap:7px;padding:9px 11px;cursor:pointer;font-weight:800;color:#8a5a00;list-style:none}
+.tl-pay summary::-webkit-details-marker{display:none}
+.tl-pay summary::after{content:'›';margin-left:auto;font-size:16px;transition:transform .15s}
+.tl-pay[open] summary::after{transform:rotate(90deg)}
+.tl-pay summary .route-icon{width:16px;height:16px;display:inline-flex}
+.tl-pay ol{margin:0;padding:0 11px 4px 28px;display:grid;gap:9px;list-style:decimal}
+.route-timeline .tl-pay li{display:list-item;padding:0;margin:0;border:0;background:none;min-height:0}
+.tl-pay li::marker{font-weight:800;color:#8a5a00;font-size:12px}
+.tl-pay li b{color:#203651;font-size:13px}
+.tl-pay p{margin:2px 0;line-height:1.45}
+.pay-src{display:block;font-size:10.5px;color:#7d8fa5;overflow-wrap:anywhere}
+.pay-src a{color:#2674d4}
+.pay-src.unchecked{color:#a0702a;font-style:italic}
+.pay-security{margin:8px 11px 4px;padding-top:8px;border-top:1px dashed #ead9b4;line-height:1.45}
+.pay-checked{display:block;padding:2px 11px 9px;font-size:10.5px;color:#7d8fa5}

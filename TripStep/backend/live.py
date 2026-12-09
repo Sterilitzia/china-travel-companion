@@ -250,5 +250,8 @@ def directions(req:RouteRequest,user=Depends(require_user)):
         results.append(result)
     localize_routes(results,req.mode,settings() if req.language!='zh' else {})
     taxi=number(route.get('taxi_cost')) if req.mode=='transit' else None
+    from .gate import metro_gate
+    metro=any(l['kind']=='metro' for r in results for l in r.get('legs') or [])
     return {'source':'AMap Web Service','retrieved_at':now(),'mode':req.mode,'routes':results,'taxi_cost_cny':taxi,
+            'gate':metro_gate(req.city) if metro else None,  # how to get through the gate on the first metro ride, with sources
             'warning':'Estimates may change. Confirm actual stops, fare, access and service hours before travel.'}

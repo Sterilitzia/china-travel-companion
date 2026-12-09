@@ -1,0 +1,302 @@
+{
+  "notice": "How a visitor gets through the metro gate, per city. Every item names its source; items with \"source\": null are common practice that no official page confirmed, and the app says so. Re-check after review_after_days.",
+  "checked_at": "2026-12-09",
+  "review_after_days": 90,
+  "sources": {
+    "sh-tap": {
+      "title": "Shanghai government · Shanghai Metro expands Tap to Ride pilot to entire network",
+      "url": "https://english.shanghai.gov.cn/en-Latest-WhatsNew/20250627/d8f21f2e7d3b45a5b03757e35039b806.html",
+      "published_at": "2025-06-27"
+    },
+    "sh-metro": {
+      "title": "Shanghai government · Travel Your Way: Metro",
+      "url": "https://english.shanghai.gov.cn/en-TravelYourWay/20251010/6f1beb560360472b8edaffd6187f4988.html",
+      "published_at": "2026-06-29"
+    },
+    "sh-qr-ticket": {
+      "title": "Shanghai government · Shanghai Metro expands use of QR code ticket",
+      "url": "https://english.shanghai.gov.cn/en-LatestNews/20251029/53af881e9cea466da1a0cf28df4334d3.html",
+      "published_at": "2025-10-29"
+    },
+    "sh-ciie": {
+      "title": "Shanghai government · CIIE service guide: Easy metro access",
+      "url": "https://english.shanghai.gov.cn/en-CIIE2025Service-Transport/20251017/c6c5ca124ee74e92a37244280c0983b9.html",
+      "published_at": "2025-10-17"
+    },
+    "bj-tap": {
+      "title": "Beijing government · Beijing Subway Supports Tap-and-Go with 5 Most Used Overseas Cards",
+      "url": "https://english.beijing.gov.cn/latest/news/202506/t20250616_4114250.html",
+      "published_at": "2025-06-16"
+    },
+    "bj-faq": {
+      "title": "Beijing government · FAQ: payment methods for the subway",
+      "url": "https://english.beijing.gov.cn/contactus/faqs/list/202602/t20260209_4502729.html",
+      "published_at": "2026-02-09"
+    },
+    "bj-tips": {
+      "title": "Beijing government · Essential tips for new arrivals: Transportation",
+      "url": "https://english.beijing.gov.cn/latest/specials/essentialtipsfornewarrivals/transportation/202408/t20240830_3785706.html",
+      "published_at": "2024-08-30"
+    },
+    "bj-security": {
+      "title": "Beijing government · Beijing Subway: Precautions on Security Check",
+      "url": "https://english.beijing.gov.cn/specials/beijinglifeonthesubway/noticeforpassengers/202206/t20220623_2749395.html",
+      "published_at": null
+    },
+    "gz-tap": {
+      "title": "Greater Bay Area portal · Guangzhou Metro accepts foreign bank cards for tap-to-ride payment from Oct 12",
+      "url": "https://www.cnbayarea.org.cn/english/News/content/post_1307902.html",
+      "published_at": "2025-10-13"
+    },
+    "sz-tap": {
+      "title": "Shenzhen government · Shenzhen Metro to accept international bank cards at fare gates",
+      "url": "https://www.sz.gov.cn/en_szgov/news/latest/content/post_12871620.html",
+      "published_at": "2026-07-01"
+    },
+    "cd-tap": {
+      "title": "Xinhua · How to use your bank card to ride Chengdu Metro",
+      "url": "http://english.news.cn/20250730/fd20598e7af7407e913702893878ecff/c.html",
+      "published_at": "2025-07-30"
+    }
+  },
+  "common": {
+    "qr": {
+      "id": "qr",
+      "title_en": "Alipay metro QR code",
+      "title_zh": "支付宝乘车码",
+      "steps_en": [
+        "In Alipay, open Transport, pick this city's metro and get the QR code (it can use a linked foreign card).",
+        "Scan it at the gate going in and again going out."
+      ],
+      "steps_zh": [
+        "打开支付宝 →「出行」，选择本市地铁，领取乘车码（可绑定境外银行卡）。",
+        "进站、出站都在闸机扫码。"
+      ],
+      "source": null
+    },
+    "ticket": {
+      "id": "ticket",
+      "title_en": "Single ticket from the machine",
+      "title_zh": "自助机买单程票",
+      "steps_en": [
+        "Pick your destination station on the machine; it shows the fare.",
+        "Most machines take cash and Alipay / WeChat Pay. Keep the ticket: you need it to get out."
+      ],
+      "steps_zh": [
+        "在售票机上选目的地车站，会显示票价。",
+        "多数售票机收现金和支付宝／微信。保留车票，出站要用。"
+      ],
+      "source": null
+    },
+    "counter": {
+      "id": "counter",
+      "title_en": "Ask at the service counter",
+      "title_zh": "到服务台询问",
+      "steps_en": [
+        "Staff can sell you a ticket or help if a gate rejects your card or code."
+      ],
+      "steps_zh": [
+        "工作人员可以帮你买票，闸机刷不过时也可以求助。"
+      ],
+      "source": null
+    },
+    "security": {
+      "en": "Bags usually go through an X-ray check before the gates.",
+      "zh": "进站前通常要过包检安检（X 光机）。",
+      "source": null
+    }
+  },
+  "cities": {
+    "shanghai": {
+      "zh": "上海",
+      "en": "Shanghai",
+      "options": [
+        {
+          "id": "card",
+          "title_en": "Tap your bank card",
+          "title_zh": "直接刷银行卡",
+          "steps_en": [
+            "Hold a contactless Visa, Mastercard, American Express, JCB or UnionPay card on the reader at any gate, then tap the same card when you leave.",
+            "Before you travel, ask your bank to allow small payments without a PIN; the gate cannot ask for one."
+          ],
+          "steps_zh": [
+            "任一闸机都可以刷 Visa、万事达、美国运通、JCB 或银联闪付卡进站，出站刷同一张卡。",
+            "出发前请银行开通小额免密支付，闸机不会要求输入密码。"
+          ],
+          "source": "sh-tap"
+        },
+        {
+          "id": "qr",
+          "title_en": "Metro QR code in the Metro Daduhui app",
+          "title_zh": "大都会 App 乘车码",
+          "steps_en": [
+            "The Metro Daduhui (Metro 大都会) app makes a QR code paid by Alipay or WeChat Pay. Scan it going in and going out."
+          ],
+          "steps_zh": [
+            "「Metro 大都会」App 生成乘车码，可用支付宝或微信支付。进出站扫码。"
+          ],
+          "source": "sh-metro"
+        },
+        {
+          "id": "ticket",
+          "title_en": "Single ticket from the machine",
+          "title_zh": "自助机买单程票",
+          "steps_en": [
+            "Machines take cash or online payment. Newer ones print a paper ticket with a QR code: scan it at the entry and exit gates. It is only valid today."
+          ],
+          "steps_zh": [
+            "售票机收现金或线上支付。新款机器出带二维码的纸质票：进出站扫码，仅限当天有效。"
+          ],
+          "source": "sh-qr-ticket"
+        },
+        {
+          "id": "transport_card",
+          "title_en": "Shanghai Public Transportation Card",
+          "title_zh": "上海公共交通卡",
+          "steps_en": [
+            "If you have one, tap it at the gate going in and going out."
+          ],
+          "steps_zh": [
+            "有交通卡的话，进出站在闸机刷卡即可。"
+          ],
+          "source": "sh-metro"
+        },
+        {
+          "id": "counter",
+          "title_en": "Ask at the service centre",
+          "title_zh": "到服务中心购票",
+          "steps_en": [
+            "Every station's service centre takes foreign Visa, Mastercard, American Express, JCB, Discover and Diners Club cards. No card or app? Staff will help you buy a single ticket."
+          ],
+          "steps_zh": [
+            "所有车站服务中心都能刷境外 Visa、万事达、美国运通、JCB、Discover 和大来卡。没有卡也没有 App？工作人员会帮你买单程票。"
+          ],
+          "source": [
+            "sh-metro",
+            "sh-ciie"
+          ]
+        }
+      ]
+    },
+    "beijing": {
+      "zh": "北京",
+      "en": "Beijing",
+      "options": [
+        {
+          "id": "card",
+          "title_en": "Tap your bank card",
+          "title_zh": "直接刷银行卡",
+          "steps_en": [
+            "Every gate at every station takes contactless Visa, Mastercard, American Express, JCB and UnionPay cards. Hold the card on the gate's reader going in, and again going out.",
+            "A phone with the card in its wallet (NFC) also works."
+          ],
+          "steps_zh": [
+            "所有车站的所有闸机都支持 Visa、万事达、美国运通、JCB 和银联卡闪付。进出站都把卡贴在闸机感应区。",
+            "把卡加到手机钱包（NFC）也可以刷。"
+          ],
+          "source": [
+            "bj-tap",
+            "bj-faq"
+          ]
+        },
+        {
+          "id": "qr",
+          "title_en": "Alipay metro QR code",
+          "title_zh": "支付宝乘车码",
+          "steps_en": [
+            "In Alipay tap Transport → Metro → Get now. It works with a linked Chinese or international bank card."
+          ],
+          "steps_zh": [
+            "支付宝 →「出行」→「地铁」→ 立即领取。绑定国内或境外银行卡都可以。"
+          ],
+          "source": "bj-tips"
+        },
+        {
+          "id": "ticket",
+          "title_en": "Single ticket from the machine",
+          "title_zh": "自助机买单程票",
+          "steps_en": [
+            "Pick your station on the machine, then pay with WeChat, Alipay, a bank card or cash."
+          ],
+          "steps_zh": [
+            "在售票机上选车站，可用微信、支付宝、银行卡或现金支付。"
+          ],
+          "source": "bj-tips"
+        },
+        {
+          "id": "counter",
+          "title_en": "Ask at the ticket counter",
+          "title_zh": "到人工售票处",
+          "steps_en": [
+            "Most stations have a staffed counter where you can buy a ticket."
+          ],
+          "steps_zh": [
+            "多数车站有人工售票窗口，可以买票。"
+          ],
+          "source": "bj-tips"
+        }
+      ],
+      "security": {
+        "en": "Everyone goes through a security check before entering. Bags over 30 kg or 1.8 m long are not allowed.",
+        "zh": "进站前须接受安检。行李不能超过 30 公斤，长度不超过 1.8 米。",
+        "source": "bj-security"
+      }
+    },
+    "guangzhou": {
+      "zh": "广州",
+      "en": "Guangzhou",
+      "options": [
+        {
+          "id": "card",
+          "title_en": "Tap your bank card",
+          "title_zh": "直接刷银行卡",
+          "steps_en": [
+            "Every station has gates that take contactless overseas Visa, Mastercard, American Express and JCB cards. Use a gate showing the card logo and tap on it; tap again going out."
+          ],
+          "steps_zh": [
+            "每个车站都有支持境外 Visa、万事达、美国运通和 JCB 闪付的闸机。找有卡标志的闸机刷卡，出站再刷一次。"
+          ],
+          "source": "gz-tap"
+        }
+      ]
+    },
+    "shenzhen": {
+      "zh": "深圳",
+      "en": "Shenzhen",
+      "options": [
+        {
+          "id": "card",
+          "title_en": "Tap your bank card",
+          "title_zh": "直接刷银行卡",
+          "steps_en": [
+            "All 17 lines take Visa, Mastercard, American Express and JCB, as a card or in a phone wallet. Use a gate showing the card logos; not every gate has them yet.",
+            "Line 11 business class: tap again at the reader in the business-class waiting area."
+          ],
+          "steps_zh": [
+            "17 条线路都支持 Visa、万事达、美国运通和 JCB，实体卡或手机钱包都可以。找有卡标志的闸机，目前还不是所有闸机都支持。",
+            "乘 11 号线商务车厢：在商务车厢候车区的验票机再刷一次。"
+          ],
+          "source": "sz-tap"
+        }
+      ]
+    },
+    "chengdu": {
+      "zh": "成都",
+      "en": "Chengdu",
+      "options": [
+        {
+          "id": "card",
+          "title_en": "Tap your bank card",
+          "title_zh": "直接刷银行卡",
+          "steps_en": [
+            "Visa, Mastercard, American Express and UnionPay cards: just tap at the gate, going in and going out. Stations have bilingual service counters."
+          ],
+          "steps_zh": [
+            "Visa、万事达、美国运通和银联卡在闸机直接刷卡进出站。车站有双语服务台。"
+          ],
+          "source": "cd-tap"
+        }
+      ]
+    }
+  }
+}

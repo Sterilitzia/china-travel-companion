@@ -14,16 +14,27 @@ from .store import Store, Conflict, NotFound
 from .engine import TransitionError, CATALOG, RULES
 from .intent import llm_proposal
 
-app=FastAPI(title='TripStep Action Agent',version='1.0.0')
+from contextlib import asynccontextmanager
+
+@asynccontextmanager
+async def lifespan(_app):
+    import threading
+    from .screen import warm_up
+    threading.Thread(target=warm_up,daemon=True).start()  # load the OCR model now, not on the first screenshot
+    yield
+
+app=FastAPI(title='TripStep Action Agent',version='1.0.0',lifespan=lifespan)
 store=Store(os.getenv('TRIPSTEP_DB') or ROOT/'.runtime/tripstep.db')
 from .accounts import router as accounts_router
 from .live import router as live_router
 from .chat import router as chat_router
 from .speech import router as speech_router
+from .screen import router as screen_router
 app.include_router(accounts_router)
 app.include_router(live_router)
 app.include_router(chat_router)
 app.include_router(speech_router)
+app.include_router(screen_router)
 
 @app.middleware('http')
 async def local_guard(request:Request,call_next):

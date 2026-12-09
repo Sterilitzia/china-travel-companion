@@ -10,3 +10,6 @@ socksio>=1,<2
 pypinyin>=0.53,<1
 # Read-aloud voices (Microsoft Edge online TTS); browser voice is the fallback
 edge-tts>=7,<8
+# Screenshot guide: text positions on app screens (PaddleOCR PP-OCR models on onnxruntime, no Paddle install)
+rapidocr>=3.4,<4
+onnxruntime>=1.20,<2

@@ -39,3 +39,11 @@ def wgs84_to_gcj02(lat, lon):
     dlat = (dlat * 180.0) / ((_A * (1 - _EE)) / (magic * sqrt_magic) * math.pi)
     dlon = (dlon * 180.0) / (_A / sqrt_magic * math.cos(rad) * math.pi)
     return lat + dlat, lon + dlon
+
+
+def distance_km(lon1, lat1, lon2, lat2):
+    """Straight-line (great-circle) distance in km."""
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = p2 - p1, math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * 6371.0 * math.asin(math.sqrt(a))

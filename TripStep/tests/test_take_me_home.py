@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
 
 from backend.app import app
-from backend.geo import out_of_china, wgs84_to_gcj02
+from backend.geo import distance_km, out_of_china, wgs84_to_gcj02
 
 
 class GeoTest(unittest.TestCase):
@@ -45,6 +45,27 @@ class HereTest(unittest.TestCase):
 
     def test_bad_coordinates(self):
         self.assertEqual(self.client.get('/api/chat/here', params={'lat': 200, 'lon': 0}).status_code, 422)
+
+
+class FarAwayTest(unittest.TestCase):
+    def test_distance(self):
+        self.assertAlmostEqual(distance_km(113.32, 23.13, 121.45, 31.22), 1215, delta=25)  # Guangzhou → Shanghai
+        self.assertLess(distance_km(121.80, 31.15, 121.45, 31.22), 45)  # Pudong Airport → Jing'an
+
+    def test_city_route_refused_for_another_city(self):
+        with patch('backend.live.settings', return_value={'AMAP_KEY': 'k'}), patch('httpx.Client') as http:
+            r = TestClient(app).post('/api/chat/routes', json={'origin': '113.320000,23.130000', 'destination': '121.449000,31.223000',
+                                                                'city': '广州', 'mode': 'transit'})
+        self.assertEqual(r.status_code, 422)
+        self.assertIn('train or flight', r.json()['detail'])
+        http.assert_not_called()
+
+    def test_airport_to_downtown_still_routed(self):
+        with patch('backend.live.settings', return_value={'AMAP_KEY': 'k'}), \
+             patch('httpx.Client', return_value=amap({'status': '1', 'route': {'transits': []}})):
+            r = TestClient(app).post('/api/chat/routes', json={'origin': '121.808118,31.151526', 'destination': '121.449000,31.223000',
+                                                                'city': '上海', 'mode': 'transit'})
+        self.assertEqual(r.status_code, 200)
 
 
 if __name__ == '__main__':

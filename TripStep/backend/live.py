@@ -167,19 +167,26 @@ def search_nearby(keyword:str,location:str,lang:str='en'):
 def search_places(keyword:str=Query(min_length=1,max_length=100),city:str=Query(min_length=1,max_length=80),user=Depends(require_user),lang:str=Query(default='en',max_length=5)):
     key=settings()['AMAP_KEY']
     if not key:raise HTTPException(503,'Map key not configured / 未配置高德地图密钥')
-    params={'key':key,'keywords':keyword,'city':city,'citylimit':'true','offset':10,'page':1,'extensions':'base'}
+    from .airport import is_airport_query,airport_places
+    airport=is_airport_query(keyword)
+    params={'key':key,'keywords':keyword,'city':city,'citylimit':'true','offset':25 if airport else 10,'page':1,'extensions':'base'}
     try:
         with httpx.Client(timeout=8,trust_env=False) as client:
             from .amap import get_json
             data=get_json(client,'https://restapi.amap.com/v3/place/text',params)
     except Exception:raise HTTPException(502,'Map service unavailable / 地图服务不可用')
     if data.get('status')!='1':raise HTTPException(502,'Map request rejected; check API key permissions / 地图请求失败，请检查密钥权限')
+    pois=[p for p in data.get('pois',[]) if isinstance(p,dict)]
+    pois,terminals=airport_places(keyword,pois)  # airports: one point per open terminal, not the middle of the airfield
     result=[]
-    for p in data.get('pois',[]):
-        if isinstance(p,dict):
-            result.append({'name':p.get('name',''),'address':p.get('address',''),'location':p.get('location',''),'city':p.get('cityname','')})
+    for p in pois[:10]:
+        place={'name':p.get('name',''),'address':p.get('address',''),'location':p.get('location',''),'city':p.get('cityname','')}
+        if terminals and p.get('typecode') in ('150104','150105'):place['terminal']=True
+        result.append(place)
     localize_places(result,settings() if lang!='zh' else {})
-    return {'source':'AMap Web Service','retrieved_at':now(),'places':result,'warning':'Results do not verify price, food safety, availability or payment acceptance.'}
+    return {'source':'AMap Web Service','retrieved_at':now(),'places':result,'terminals':terminals,'warning':'Results do not verify price, food safety, availability or payment acceptance.'}
+
+CITY_ROUTE_KM=80  # wider than any city trip we route (Pudong Airport ↔ downtown ≈ 45 km, Daxing ↔ downtown ≈ 50 km)
 
 class RouteRequest(BaseModel):
     origin:str=Field(pattern=r'^-?\d{1,3}(?:\.\d{1,6})?,-?\d{1,2}(?:\.\d{1,6})?$')
@@ -195,6 +202,10 @@ def directions(req:RouteRequest,user=Depends(require_user)):
     for point in (req.origin,req.destination):
         lon,lat=map(float,point.split(','))
         if not (-180<=lon<=180 and -90<=lat<=90):raise HTTPException(422,'Invalid coordinates')
+    from .geo import distance_km
+    km=distance_km(*map(float,req.origin.split(',')),*map(float,req.destination.split(',')))
+    if km>CITY_ROUTE_KM:  # Amap answers with intercity trains we cannot show properly (a 517-minute "Line 2 → Line 2")
+        raise HTTPException(422,f'These places are about {round(km):,} km apart. That is a train or flight, not a city route / 两地相距约 {round(km):,} 公里，需要乘火车或飞机，不是市内路线')
     params={'key':key,'origin':req.origin,'destination':req.destination}
     endpoint='https://restapi.amap.com/v3/direction/walking'
     if req.mode=='transit':endpoint='https://restapi.amap.com/v3/direction/transit/integrated';params.update(city=req.city,extensions='all')

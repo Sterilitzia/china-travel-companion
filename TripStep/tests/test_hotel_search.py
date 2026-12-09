@@ -88,7 +88,7 @@ class FindHotelTest(unittest.TestCase):
         busy = MagicMock(json=MagicMock(return_value={'status': '0', 'info': 'CUQPS_HAS_EXCEEDED_THE_LIMIT'}))
         ok = MagicMock(json=MagicMock(return_value={'status': '1', 'info': 'OK', 'pois': [poi('上海城中希尔顿酒店', '上海市', '1,2')]}))
         client.get.side_effect = [busy, ok]
-        with patch.object(hotel.httpx, 'Client', return_value=client), patch.object(hotel.time, 'sleep'):
+        with patch.object(hotel.httpx, 'Client', return_value=client), patch('backend.amap.time.sleep'):
             self.assertEqual(len(hotel.amap_text('k', '希尔顿', '上海')), 1)
 
 

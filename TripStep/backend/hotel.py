@@ -5,7 +5,6 @@ results are limited to Amap's lodging category, and English names are turned int
 Amap knows before searching.
 """
 import re
-import time
 
 import httpx
 from fastapi import HTTPException
@@ -75,14 +74,9 @@ def amap_text(key, keyword, city):
     params = {'key': key, 'keywords': keyword, 'types': LODGING, 'offset': 10, 'page': 1, 'extensions': 'base'}
     if city:
         params.update(city=city, citylimit='true')
+    from .amap import get_json
     with httpx.Client(timeout=8, trust_env=False) as client:
-        for wait in (0.4, 0.8, None):  # the free key allows ~3 requests a second
-            r = client.get('https://restapi.amap.com/v3/place/text', params=params)
-            r.raise_for_status()
-            data = r.json()
-            if data.get('info') != 'CUQPS_HAS_EXCEEDED_THE_LIMIT' or wait is None:
-                break
-            time.sleep(wait)
+        data = get_json(client, 'https://restapi.amap.com/v3/place/text', params)
     if data.get('status') != '1':
         raise HTTPException(502, 'Map request rejected / 地图请求失败')
     # With no match Amap sends a placeholder area (no type code); a search over all of China with many matches

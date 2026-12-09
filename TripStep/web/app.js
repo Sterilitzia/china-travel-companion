@@ -1,6 +1,7 @@
 import {createApp,ref,reactive,computed,onMounted,watch} from './vendor/vue.esm-browser.prod.js'
 import {languages,loadCatalogs,translate} from './i18n.js'
 import {readAloud} from './voice.js'
+import {listen,listenProblem} from './listen.js'
 await loadCatalogs()
 
 const icons={compass:'<circle cx="12" cy="12" r="9"/><path d="m16 8-2.5 5.5L8 16l2.5-5.5Z"/>',food:'<path d="M4 3v6c0 3 5 3 5 0V3M6.5 3v18M17 3c-4 4-4 9 0 9V3Zm0 9v9"/>',ticket:'<path d="M3 7h18v4a2 2 0 0 0 0 4v3H3v-3a2 2 0 0 0 0-4V7Z"/><path d="M15 7v11" stroke-dasharray="2 2"/>',transport:'<rect x="5" y="3" width="14" height="15" rx="4"/><path d="M5 11h14M9 4v7M7 21l2-3m8 3-2-3M9 15h.01M15 15h.01"/>',shield:'<path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6Z"/><path d="m8 12 3 3 5-6"/>',memory:'<rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/>',book:'<path d="M12 6c-3-3-7-3-10-2v15c4-1 7 0 10 2 3-2 6-3 10-2V4c-3-1-7-1-10 2Zm0 0v15"/>',chart:'<path d="M4 3v17h17M8 15V9m5 6V5m5 10v-4"/>',globe:'<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>',camera:'<path d="M8 5 6 8H3v12h18V8h-3l-2-3Z"/><circle cx="12" cy="13" r="4"/>',mic:'<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/>',check:'<path d="m5 12 4 4L19 6"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',wallet:'<rect x="3" y="6" width="18" height="14" rx="3"/><path d="M3 8V5c0-2 2-3 4-3h10v4m-1 5h5v5h-5Z"/>',spark:'<path d="m12 2 3 7 7 3-7 3-3 7-3-7-7-3 7-3Z"/>',refresh:'<path d="M20 7v5h-5M4 17v-5h5"/><path d="M5 8a8 8 0 0 1 13-4l2 3M4 17l2 3a8 8 0 0 0 13-4"/>',volume:'<path d="M11 4 5 9H2v6h3l6 5Zm4 4a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>',copy:'<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V3H3v13h5"/>',close:'<path d="m6 6 12 12M18 6 6 18"/>',download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>'}
@@ -12,7 +13,7 @@ const checkNames={ingredients_and_cross_contact:['Ingredients & cross-contact','
 createApp({components:{Icon},setup(){
   const lang=ref(localStorage.getItem('tripstep-lang')||'en'),nav=ref('missions'),task=ref(null),health=ref(null),knowledge=ref([]),evaluation=ref(null),memory=ref(null)
   const profile=reactive(defaults()),text=ref('I need a vegetarian lunch, peanut allergy. Budget CNY 60 and 45 minutes. My Alipay might fail.'),scenario=ref('food'),busy=ref(false),error=ref(''),notice=ref(''),useLLM=ref(false),constraintsConfirmed=ref(false),activeTab=ref('plan'),modal=ref(false),verificationEvidence=ref(''),merchantConfirmed=ref(false),menuRows=ref([]),manualMenu=ref(false),imagePreview=ref(''),ocrBusy=ref(false),voiceActive=ref(false),inputMode=ref('text')
-  let profileId=localStorage.getItem('tripstep-profile'),recognition=null,noticeTimer=null
+  let profileId=localStorage.getItem('tripstep-profile'),noticeTimer=null
   const t=(en,zh)=>translate(lang.value,en,zh)
   const localized=(en,zh)=>t(en,zh)
   const selected=computed(()=>task.value?.selected),state=computed(()=>task.value?.state),isTerminal=computed(()=>['COMPLETED_DEMO','CANCELLED'].includes(state.value))
@@ -58,15 +59,17 @@ createApp({components:{Icon},setup(){
   function money(n){return new Intl.NumberFormat(lang.value==='zh'?'zh-CN':'en-US',{maximumFractionDigits:2}).format(n)}
   async function copyCard(){try{await navigator.clipboard.writeText(task.value.card.zh+'\n\n'+task.value.card.en);toast(t('Bilingual card copied','双语沟通卡已复制'))}catch{toast(t('Please select and copy the card text.','请选中卡片文字手动复制。'))}}
   function speak(content,language){readAloud(content,language,()=>toast(t('Speech is unavailable in this browser.','当前浏览器不支持朗读。')))}
-  function voice(){
-    const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition
-    if(!SpeechRecognition){toast(t('Voice input is unavailable. Please type your request.','当前浏览器不支持语音输入，请使用文字。'));return}
-    if(voiceActive.value){recognition?.stop();return}
-    recognition=new SpeechRecognition();recognition.lang=languages.find(l=>l.code===lang.value)?.voice||'en-US';recognition.interimResults=false
-    recognition.onstart=()=>voiceActive.value=true;recognition.onend=()=>voiceActive.value=false
-    recognition.onerror=()=>{voiceActive.value=false;toast(t('Voice recognition failed. You can type instead.','语音识别失败，可继续使用文字。'))}
-    recognition.onresult=e=>{text.value=e.results[0][0].transcript;inputMode.value='voice';toast(t('Check the transcript before planning.','请核对语音转写内容后再规划。'))}
-    try{recognition.start()}catch{voiceActive.value=false}
+  let listener=null,voiceBusy=false
+  async function voice(){
+    if(listener){listener.stop();return}
+    if(voiceBusy)return
+    const problem=listenProblem();if(problem){toast(t(...problem));return}
+    try{listener=await listen({onTranscribing:()=>{voiceActive.value=false;voiceBusy=true;toast(t('Writing down what you said…','正在转写你说的话……'))}})}
+    catch(e){toast(e?.name==='NotAllowedError'?t('Microphone access is blocked. Allow it in the browser settings, or type.','麦克风权限被拒绝，请在浏览器设置中允许，或直接打字。'):t('Could not start the microphone. Please type your request.','无法打开麦克风，请使用文字。'));return}
+    voiceActive.value=true
+    try{const heard=await listener.result;if(heard){text.value=heard;inputMode.value='voice';toast(t('Check the transcript before planning.','请核对语音转写内容后再规划。'))}else toast(t('I did not catch anything. Try again a little closer.','没有听清，请靠近一点再说一次。'))}
+    catch{toast(t('Voice recognition failed. You can type instead.','语音识别失败，可继续使用文字。'))}
+    finally{listener=null;voiceBusy=false;voiceActive.value=false}
   }
   async function photo(event){
     const file=event.target.files?.[0];if(!file)return
@@ -119,7 +122,7 @@ createApp({components:{Icon},setup(){
         <section class="panel input-panel"><div class="panel-heading"><div><div class="eyebrow">{{ t('START WITH YOU','从你的需求开始') }}</div><h2>{{ t('What’s your next step?','下一步，想做什么？') }}</h2></div><Icon name="spark"/></div>
           <form @submit.prevent="generate">
             <label class="sr-only" for="request">{{ t('Your request','你的需求') }}</label><textarea id="request" v-model="text" maxlength="4000" rows="5" :placeholder="t('Tell us your goal and what matters to you…','说出目标，以及你在意的限制……')"></textarea>
-            <div class="input-tools"><label class="tool-button" :class="{disabled:ocrBusy}" tabindex="0" @keydown.enter.prevent="$refs.imageInput.click()"><Icon name="camera"/>{{ ocrBusy?t('Reading…','识别中…'):t('Menu photo','拍菜单') }}<input ref="imageInput" type="file" accept="image/png,image/jpeg,image/webp" @change="photo" :disabled="ocrBusy" class="sr-only"></label><button type="button" class="tool-button" :class="{recording:voiceActive}" @click="voice" :title="t('Browser speech may use its provider. Review the transcript before planning.','浏览器语音可能使用其服务商，请核对转写后再规划。')"><Icon name="mic"/>{{ voiceActive?t('Stop','停止'):t('Speak','语音') }}</button><button type="button" class="text-button" @click="manual">{{ t('Enter menu','录入菜单') }}</button></div>
+            <div class="input-tools"><label class="tool-button" :class="{disabled:ocrBusy}" tabindex="0" @keydown.enter.prevent="$refs.imageInput.click()"><Icon name="camera"/>{{ ocrBusy?t('Reading…','识别中…'):t('Menu photo','拍菜单') }}<input ref="imageInput" type="file" accept="image/png,image/jpeg,image/webp" @change="photo" :disabled="ocrBusy" class="sr-only"></label><button type="button" class="tool-button" :class="{recording:voiceActive}" @click="voice" :title="t('Your recording is written down by an AI model on our server. Review the transcript before planning.','录音由服务器上的 AI 模型转写，请核对转写内容后再规划。')"><Icon name="mic"/>{{ voiceActive?t('Stop','停止'):t('Speak','语音') }}</button><button type="button" class="text-button" @click="manual">{{ t('Enter menu','录入菜单') }}</button></div>
             <div v-if="manualMenu" class="menu-editor"><div class="field-heading">{{ t('Confirm menu names & CNY prices','核对菜名及人民币价格') }}<button type="button" class="text-button" @click="manualMenu=false">{{ t('Close','关闭') }}</button></div><img v-if="imagePreview" :src="imagePreview" class="menu-preview" alt="Uploaded menu preview"><p class="help">{{ t('Ingredients, cooking time and payment acceptance still need staff verification. Images are not saved on the server.','配料、制作耗时及支付方式仍需商家确认。图片不保存在服务器。') }}</p><div v-for="(row,i) in menuRows" :key="i" class="menu-row"><input v-model="row.name" :aria-label="t('Dish name','菜名')" :placeholder="t('Dish name','菜名')"><input v-model="row.price" type="number" min="0.01" step="0.01" :aria-label="t('CNY price','人民币价格')" :placeholder="row.rawPrice||'¥'"><button type="button" class="icon-button" @click="menuRows.splice(i,1)" :aria-label="t('Remove item','删除菜品')"><Icon name="close"/></button></div><button type="button" class="text-button" @click="menuRows.push({name:'',price:''})" :disabled="menuRows.length>=60">+ {{ t('Add item','添加菜品') }}</button></div>
             <div class="field-heading"><span>{{ t('YOUR NON-NEGOTIABLES','你的硬性条件') }}</span><span class="subtle">{{ t('Total for all guests','全员总额') }}</span></div>
             <div class="field-grid"><label>{{ t('Budget · CNY','预算 · 元') }}<div class="number-field"><span>¥</span><input v-model.number="profile.budget" type="number" min="0.01" max="100000" step="0.01" required></div></label><label>{{ t('Time available','可用时间') }}<div class="number-field"><input v-model.number="profile.time_limit" type="number" min="1" max="1440" required><span>min</span></div></label><label>{{ t('Guests','出行人数') }}<input v-model.number="profile.guests" type="number" min="1" max="20" required></label><label>{{ t('City / context','城市 / 上下文') }}<input v-model="profile.city" maxlength="80" required></label></div>

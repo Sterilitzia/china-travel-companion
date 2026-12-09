@@ -151,8 +151,8 @@ def search_nearby(keyword:str,location:str,lang:str='en'):
     if not key:raise HTTPException(503,'Map key not configured / 未配置高德地图密钥')
     try:
         with httpx.Client(timeout=8,trust_env=False) as client:
-            response=client.get('https://restapi.amap.com/v3/place/around',params={'key':key,'location':location,'keywords':keyword,'radius':3000,'sortrule':'distance','offset':20,'page':1,'extensions':'base'})
-            response.raise_for_status();data=response.json()
+            from .amap import get_json
+            data=get_json(client,'https://restapi.amap.com/v3/place/around',{'key':key,'location':location,'keywords':keyword,'radius':3000,'sortrule':'distance','offset':20,'page':1,'extensions':'base'})
     except Exception:raise HTTPException(502,'Map service unavailable / 地图服务不可用')
     if data.get('status')!='1':raise HTTPException(502,'Map request rejected; check API key permissions / 地图请求失败，请检查密钥权限')
     places=[]
@@ -170,9 +170,8 @@ def search_places(keyword:str=Query(min_length=1,max_length=100),city:str=Query(
     params={'key':key,'keywords':keyword,'city':city,'citylimit':'true','offset':10,'page':1,'extensions':'base'}
     try:
         with httpx.Client(timeout=8,trust_env=False) as client:
-            response=client.get('https://restapi.amap.com/v3/place/text',params=params)
-            response.raise_for_status()
-            data=response.json()
+            from .amap import get_json
+            data=get_json(client,'https://restapi.amap.com/v3/place/text',params)
     except Exception:raise HTTPException(502,'Map service unavailable / 地图服务不可用')
     if data.get('status')!='1':raise HTTPException(502,'Map request rejected; check API key permissions / 地图请求失败，请检查密钥权限')
     result=[]
@@ -201,7 +200,8 @@ def directions(req:RouteRequest,user=Depends(require_user)):
     if req.mode=='transit':endpoint='https://restapi.amap.com/v3/direction/transit/integrated';params.update(city=req.city,extensions='all')
     try:
         with httpx.Client(timeout=10,trust_env=False) as client:
-            response=client.get(endpoint,params=params);response.raise_for_status();data=response.json()
+            from .amap import get_json
+            data=get_json(client,endpoint,params)
     except Exception:raise HTTPException(502,'Map route service unavailable / 地图路线服务不可用')
     if data.get('status')!='1':raise HTTPException(502,'Map route request rejected / 地图路线请求失败')
     route=data.get('route') or {};items=route.get('transits' if req.mode=='transit' else 'paths') or []

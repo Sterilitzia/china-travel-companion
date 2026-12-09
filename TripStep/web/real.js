@@ -2,6 +2,7 @@ import {createApp,ref,reactive,computed,onMounted,onUnmounted,watch,nextTick} fr
 import {languages,loadCatalogs,translate} from './i18n.js'
 import TravelChat from './chat.js'
 import {readAloud} from './voice.js'
+import {listen,listenProblem} from './listen.js'
 await loadCatalogs()
 const defaults=()=>({language:'en',city:'上海',budget:60,time_limit:45,guests:1,allergies:[],dietary:[],payments:['alipay','cash'],cash:60,passport:true,step_free:false})
 const cards=[
@@ -14,9 +15,9 @@ const cards=[
  {image:'/images/pearl.jpg',title:'Make yourself at home',zh:'在上海，住一晚',prompt:'I would like to book a hotel in Shanghai.',promptZh:'我想预订上海的酒店。',scenario:'stay'},
  {image:'/images/great-wall.jpg',title:'Meet the Great Wall',zh:'与长城相遇',prompt:'I have a foreign passport and would like an adult ticket for Badaling Great Wall.',promptZh:'我持外国护照，想购买八达岭长城的成人门票。',scenario:'ticket'}]
 createApp({components:{TravelChat},setup(){
- const lang=ref(localStorage.getItem('tripstep-real-lang')||'en'),user=ref(null),screen=ref('home'),authOpen=ref(false),authTab=ref('login'),auth=reactive({username:'',password:''}),busy=ref(false),error=ref(''),info=ref(''),query=ref(''),scenario=ref('food'),profile=reactive(defaults()),task=ref(null),history=ref([]),tab=ref('task'),evidence=ref(''),payment=ref('alipay'),candidate=reactive({name:'',cost:null,minutes:null,payments:[],known_allergens:[],step_free:null,note:''}),search=reactive({keyword:'',city:'上海',places:[],loading:false}),menu=ref([]),menuBusy=ref(false),voiceActive=ref(false),useLLM=ref(true),settingsOpen=ref(false)
+ const lang=ref(localStorage.getItem('tripstep-real-lang')||'en'),user=ref(null),screen=ref('home'),authOpen=ref(false),authTab=ref('login'),auth=reactive({username:'',password:''}),busy=ref(false),error=ref(''),info=ref(''),query=ref(''),scenario=ref('food'),profile=reactive(defaults()),task=ref(null),history=ref([]),tab=ref('task'),evidence=ref(''),payment=ref('alipay'),candidate=reactive({name:'',cost:null,minutes:null,payments:[],known_allergens:[],step_free:null,note:''}),search=reactive({keyword:'',city:'上海',places:[],loading:false}),menu=ref([]),menuBusy=ref(false),voiceActive=ref(false),voiceBusy=ref(false),useLLM=ref(true),settingsOpen=ref(false)
  const initialFile=ref(null)
- const slide=ref(0),drag=ref(0),dragging=ref(false),hover=ref(false);let pointer=null,timer=null,recognition=null,suppressClick=false
+ const slide=ref(0),drag=ref(0),dragging=ref(false),hover=ref(false);let pointer=null,timer=null,suppressClick=false
  const route=reactive({origin:null,destination:null,mode:'transit',results:[],loading:false})
  const t=(en,zh)=>translate(lang.value,en,zh),formState=computed(()=>task.value?.state)
  function showError(err){error.value=err?.message||String(err);info.value=''}
@@ -46,13 +47,17 @@ createApp({components:{TravelChat},setup(){
  async function findRoute(){if(!route.origin||!route.destination)return;route.loading=true;error.value='';try{const r=await api('/api/live/routes',{method:'POST',body:JSON.stringify({origin:route.origin.location,destination:route.destination.location,city:search.city,mode:route.mode})});route.results=r.routes;info.value=t('Live map estimates. Confirm actual route and fare.','高德实时路线估计，请核实实际线路与费用。')}catch(e){showError(e)}finally{route.loading=false}}
  async function readMenu(e){let file=e.target.files?.[0];if(!file)return;if(file.size>6000000){error.value=t('Image is larger than 6 MB.','图片不能大于6 MB。');return}menuBusy.value=true;error.value='';try{let image=await new Promise((res,rej)=>{let r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(file)});const out=await api('/api/menu/read',{method:'POST',body:JSON.stringify({image})});menu.value=out.items;info.value=out.warning;screen.value='workspace';tab.value='menu'}catch(err){showError(err)}finally{menuBusy.value=false;e.target.value=''}}
  function chooseMenu(item){candidate.name=item.zh;candidate.cost=null;info.value=t('Enter the confirmed CNY price and preparation time.','请填写向商家核实的人民币价格与耗时。');tab.value='task'}
- function voice(){const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;if(!Recognition){error.value=t('Voice input is not available in this browser.','当前浏览器不支持语音输入。');return}if(voiceActive.value){recognition?.stop();return}recognition=new Recognition();recognition.lang=languages.find(x=>x.code===lang.value)?.voice||'en-US';recognition.onstart=()=>voiceActive.value=true;recognition.onend=()=>voiceActive.value=false;recognition.onerror=()=>{voiceActive.value=false;error.value=t('Voice recognition failed. Please type.','语音识别失败，请使用文字。')};recognition.onresult=e=>{query.value=e.results[0][0].transcript;info.value=t('Please check the transcript.','请检查语音转写。')};recognition.start()}
+ let listener=null
+ async function voice(){if(listener){listener.stop();return}if(voiceBusy.value)return;const problem=listenProblem();if(problem){error.value=t(...problem);return}
+  try{listener=await listen({onTranscribing:()=>{voiceActive.value=false;voiceBusy.value=true;info.value=t('Writing down what you said…','正在转写你说的话……')}})}catch(e){error.value=e?.name==='NotAllowedError'?t('Microphone access is blocked. Allow it in the browser settings, or type.','麦克风权限被拒绝，请在浏览器设置中允许，或直接打字。'):t('Could not start the microphone. Please type.','无法打开麦克风，请直接打字。');return}
+  voiceActive.value=true;info.value=t('Listening… Tap the microphone when you are done.','正在聆听，说完后点击麦克风。')
+  try{const text=await listener.result;if(text){query.value=text;info.value=t('Please check the transcript.','请检查语音转写。')}else info.value=t('I did not catch anything. Try again a little closer.','没有听清，请靠近一点再说一次。')}catch(e){error.value=t('Voice recognition failed. Please type.','语音识别失败，请使用文字。')}finally{listener=null;voiceActive.value=false;voiceBusy.value=false}}
  async function copy(){try{await navigator.clipboard.writeText(task.value.card.zh+'\n\n'+task.value.card.en);info.value=t('Communication card copied.','沟通卡已复制。')}catch{info.value=t('Select text to copy.','请手动选择并复制文字。')}}
  function speak(txt,code){readAloud(txt,code)}
  function useHistory(item){task.value=item;Object.assign(profile,item.profile);query.value=item.intent.text;scenario.value=item.intent.scenario;if(item.candidate)Object.assign(candidate,item.candidate);tab.value='task';openWorkspace()}
  watch(lang,v=>{localStorage.setItem('tripstep-real-lang',v);document.documentElement.lang=v;document.documentElement.dir=v==='ar'?'rtl':'ltr';profile.language=v})
  onMounted(()=>{document.documentElement.lang=lang.value;document.documentElement.dir=lang.value==='ar'?'rtl':'ltr';session();timer=setInterval(()=>{if(screen.value==='home'&&!hover.value&&!document.hidden&&!authOpen.value&&!settingsOpen.value&&!matchMedia('(prefers-reduced-motion: reduce)').matches)flip(1)},7500)})
- onUnmounted(()=>{clearInterval(timer);recognition?.stop()})
+ onUnmounted(()=>{clearInterval(timer);listener?.cancel()})
  return {initialFile,openChat,openAdvanced,homePhoto,languages,cards,lang,user,screen,authOpen,authTab,auth,busy,error,info,query,scenario,profile,task,history,tab,evidence,payment,candidate,search,route,menu,menuBusy,voiceActive,useLLM,settingsOpen,slide,drag,dragging,hover,t,formState,login,logout,showAuth,startText,openWorkspace,flip,begin,move,end,slot,cardStyle,cardLaunch,createTask,act,saveCandidate,doSearch,usePlace,findRoute,readMenu,chooseMenu,voice,copy,speak,useHistory}
 },template:`
 <div class="app-shell">

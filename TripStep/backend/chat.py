@@ -1,7 +1,7 @@
 """Conversational slot filling: explicit values only, no fake transactions."""
 import re,json
 from typing import Literal
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 from .intent import ALIASES
 
@@ -431,11 +431,45 @@ def nearby(keyword:str,location:str,lang:str='en'):
     from .live import search_nearby
     return search_nearby(keyword=keyword,location=location,lang=lang[:5])
 
+@router.get('/here')
+def here(lat:float=Query(ge=-90,le=90),lon:float=Query(ge=-180,le=180)):
+    """The visitor's current position as an Amap place (GCJ-02 + city), for "Take me home"."""
+    import httpx
+    from .config import settings
+    from .geo import wgs84_to_gcj02,out_of_china
+    if out_of_china(lat,lon):raise HTTPException(422,'Your location is outside mainland China / 当前位置不在中国大陆')
+    glat,glon=wgs84_to_gcj02(lat,lon);location=f'{glon:.6f},{glat:.6f}'
+    key=settings()['AMAP_KEY']
+    if not key:raise HTTPException(503,'Map key not configured / 未配置高德地图密钥')
+    try:
+        with httpx.Client(timeout=8,trust_env=False) as client:
+            r=client.get('https://restapi.amap.com/v3/geocode/regeo',params={'key':key,'location':location,'extensions':'base'});r.raise_for_status();data=r.json()
+    except Exception:raise HTTPException(502,'Map service unavailable / 地图服务不可用')
+    if data.get('status')!='1':raise HTTPException(502,'Map request rejected / 地图请求失败')
+    info=data.get('regeocode') or {};part=info.get('addressComponent') or {}
+    text=lambda v:v if isinstance(v,str) else ''  # Amap sends [] for empty fields
+    city=text(part.get('city')) or text(part.get('province'))  # municipalities (上海, 北京) have no city field
+    city=city[:-1] if city.endswith('市') else city
+    street=part.get('streetNumber') or {}
+    near=text(street.get('street'))+text(street.get('number')) if isinstance(street,dict) else ''
+    return {'name':'当前位置','name_en':'Your location','location':location,'city':city,'city_en':CITY_EN.get(city),
+        'address':near or text(info.get('formatted_address')),'source':'browser GPS → GCJ-02 → AMap regeo'}
+
 @router.get('/places')
 def places(keyword:str,city:str,lang:str='en'):
     # Read-only map search is available before signing in; no account data is accessed.
     from .live import search_places
     return search_places(keyword=keyword,city=city,user=None,lang=lang[:5])
+
+@router.get('/hotel')
+def hotel(q:str=Query(min_length=1,max_length=100),city:str=Query(default='',max_length=80),lang:str='en'):
+    """Hotel lookup for "Take me home": the city in the text beats the phone's city, lodging results only."""
+    from .config import settings
+    from .hotel import find_hotel
+    from .transit import localize_places
+    conf=settings();found=find_hotel(q,city,conf)
+    if lang[:2]!='zh':localize_places(found,conf)
+    return {'source':'AMap Web Service','places':found}
 
 @router.post('/routes')
 def routes(data:dict):

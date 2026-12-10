@@ -203,3 +203,19 @@
 .pay-src.unchecked{color:#a0702a;font-style:italic}
 .pay-security{margin:8px 11px 4px;padding-top:8px;border-top:1px dashed #ead9b4;line-height:1.45}
 .pay-checked{display:block;padding:2px 11px 9px;font-size:10.5px;color:#7d8fa5}
+
+.chat-quick-btn.sos{border-color:#f3c2c2;color:#b42318;background:#fff5f5}
+.chat-quick-btn.sos .route-icon{color:#d92d20}
+.chat-offline{margin:0;padding:8px 18px;font-size:12px;line-height:1.4;color:#7a4b00;background:#fff6e0;border-top:1px solid #f1dfb8}
+.sos-card{display:grid;gap:10px;margin-top:12px}
+.sos-calls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.sos-call{display:flex;flex-direction:column;align-items:center;gap:2px;padding:12px 6px;border-radius:14px;background:#d92d20;color:#fff;text-decoration:none;box-shadow:0 2px 6px #d92d2033}
+.sos-call b{font-size:24px;line-height:1;letter-spacing:.02em}
+.sos-call span{font-size:12px;font-weight:700}
+.sos-note{margin:0;font-size:12px;line-height:1.45;color:#4b5d73}
+.sos-phrases{display:grid;gap:8px;margin-top:4px}
+.sos-phrase{display:grid;gap:2px;text-align:left;padding:10px 12px;border-radius:12px;border:1px solid #f3c2c2;background:#fff;font:inherit;cursor:pointer;color:#203651}
+.sos-phrase span{font-size:15px;font-weight:700}
+.sos-phrase small{font-size:11.5px;color:#6b7f96}
+.sos-phrase:focus-visible{outline:2px solid #d92d20;outline-offset:2px}
+.driver-name.driver-phrase{font-size:clamp(28px,7vw,56px);line-height:1.35}

@@ -11,6 +11,9 @@ import subprocess
 import sys
 import threading
 import webbrowser
+import io
+import urllib.request
+import zipfile
 
 ROOT=Path(__file__).resolve().parent
 DEPS=ROOT/'.runtime/python-deps'
@@ -56,6 +59,22 @@ def ensure_certs(ips):
     for f in (ca_key,key):os.chmod(f,0o600)
     return key,crt
 
+FONT=ROOT/'web/assets/satoshi.woff2'
+FONT_ZIP='https://api.fontshare.com/v2/fonts/download/satoshi'
+
+def ensure_font():
+    """Satoshi is free to use but may not be shared through a repo (ITF Free Font License), so fetch it once from Fontshare.
+    Without it the app falls back to Manrope."""
+    if FONT.is_file():return
+    try:
+        with urllib.request.urlopen(urllib.request.Request(FONT_ZIP,headers={'User-Agent':'Mozilla/5.0'}),timeout=20) as r:data=r.read()
+        name=next(n for n in zipfile.ZipFile(io.BytesIO(data)).namelist() if n.endswith('/Satoshi-Variable.woff2'))
+        FONT.write_bytes(zipfile.ZipFile(io.BytesIO(data)).read(name))
+        print('Downloaded the Satoshi font from Fontshare.',flush=True)
+    except Exception as error:
+        print(f'Could not download the Satoshi font ({type(error).__name__}); using Manrope until the next start.',flush=True)
+
+
 def main():
     parser=argparse.ArgumentParser(description='TripStep local demo')
     parser.add_argument('--port',type=int,default=int(os.getenv('TRIPSTEP_PORT','8765')))
@@ -70,6 +89,7 @@ def main():
         subprocess.run([sys.executable,'-m','pip','install','--disable-pip-version-check','--target',str(DEPS),'-r',str(ROOT/'requirements.txt')],check=True)
         env=os.environ.copy();env['PYTHONPATH']=str(DEPS)+os.pathsep+env.get('PYTHONPATH','')
         raise SystemExit(subprocess.call([sys.executable,str(__file__),*sys.argv[1:]],env=env))
+    ensure_font()
     tls={}
     if args.lan:
         ips=lan_ips()

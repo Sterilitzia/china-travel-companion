@@ -2,10 +2,10 @@
 // (metro stations, a dead SIM). Network first: online you always get the latest files; offline, the last copy.
 // Read-aloud audio (/api/tts) is kept too, so phrases prepared while online can still be played.
 // Every other /api call goes straight to the network: map, routes and answers need internet.
-const SHELL = 'tripstep-shell-v1'
+const SHELL = 'tripstep-shell-v2'
 const AUDIO = 'tripstep-audio-v1'
 const FILES = ['/welcome.html', '/', '/index.html', '/real.css', '/chat.css', '/real.js', '/chat.js', '/i18n.js', '/listen.js',
-  '/voice.js', '/emergency.js', '/vendor/vue.esm-browser.prod.js', '/assets/favicon.svg', '/assets/jetbrains-mono.woff2',
+  '/voice.js', '/emergency.js', '/vendor/vue.esm-browser.prod.js', '/assets/favicon.svg', '/assets/satoshi.woff2', '/assets/manrope.woff2',
   '/locales/tripstep.json', '/locales/en.json', '/locales/zh.json', '/photo-credits.json']
 const MAX_AUDIO = 120
 

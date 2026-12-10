@@ -5,6 +5,8 @@
 __pycache__/
 *.py[cod]
 .runtime/
+# Satoshi (Fontshare, ITF Free Font License): self-hosting is allowed, sharing the file through a repo is not; run.py downloads it
+web/assets/satoshi.woff2
 node_modules/
 *.log
 *.db

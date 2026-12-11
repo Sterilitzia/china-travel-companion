@@ -33,6 +33,9 @@ class ChatState(BaseModel):
     extra_allergy:bool=False
     unsupported:bool=False
     food_search_offered:bool=False
+    venue:str|None=Field(default=None,max_length=120)
+    order:dict|None=None  # the last order card, so "make it 30% sugar" can change it
+    venue_en:str|None=Field(default=None,max_length=160)
 
 class Turn(BaseModel):
     text:str=Field(min_length=1,max_length=4000)
@@ -86,6 +89,44 @@ def new_request_scenario(text):
     if re.search(r'吃|餐|午饭|晚饭|午餐|晚餐|点菜|\b(?:food|meal|lunch|dinner|breakfast|restaurant|eat|coffee|noodles?)\b',low):return 'food'
     return None
 
+
+# Well-known places that settle the city on their own, so the visitor is never asked "which city?" about them.
+# (pattern on lower-cased text, Chinese name, English name, city). The model handles everything not listed here.
+LANDMARKS=[
+    (r'oriental pearl|东方明珠','东方明珠广播电视塔','Oriental Pearl Tower','上海'),
+    (r'shanghai tower|上海中心|上海之巅','上海中心大厦','Shanghai Tower','上海'),
+    (r'\bthe bund\b|\bbund\b|外滩','外滩','The Bund','上海'),
+    (r'disney|迪士尼','上海迪士尼度假区','Shanghai Disney Resort','上海'),
+    (r'yu ?garden|yuyuan|豫园','豫园','Yu Garden','上海'),
+    (r'shanghai museum|上海博物馆','上海博物馆','Shanghai Museum','上海'),
+    (r"people'?s square|人民广场",'人民广场',"People's Square",'上海'),
+    (r'lujiazui|陆家嘴','陆家嘴','Lujiazui','上海'),
+    (r'forbidden city|palace museum|故宫','故宫博物院','The Forbidden City','北京'),
+    (r'tian.?anmen|天安门','天安门广场','Tiananmen Square','北京'),
+    (r'great wall|长城','八达岭长城','Badaling Great Wall','北京'),
+    (r'summer palace|颐和园','颐和园','Summer Palace','北京'),
+    (r'temple of heaven|天坛','天坛公园','Temple of Heaven','北京'),
+    (r'canton tower|广州塔','广州塔','Canton Tower','广州'),
+    (r'terracotta|兵马俑','秦始皇帝陵博物院（兵马俑）','Terracotta Army','西安'),
+    (r'west lake|西湖','西湖','West Lake','杭州'),
+    (r'panda base|panda research|熊猫基地|大熊猫繁育','成都大熊猫繁育研究基地','Chengdu Panda Base','成都'),
+]
+
+def landmark(text):
+    low=(text or '').lower().replace('’',"'")
+    for pattern,zh,en,city in LANDMARKS:
+        if re.search(pattern,low):return {'zh':zh,'en':en,'city':city}
+    return None
+
+def ticket_venue(text):
+    """The place named in a ticket request, from the words alone (no model)."""
+    m=re.search(r"\b(?:tickets?|admission|entry)\s+(?:to|for)\s+(?:the\s+)?(.+?)(?:\s+(?:tomorrow|today|tonight|this|next|on|at|for|with|please)\b|[.,!?]|$)",text,re.I)
+    if not m:m=re.search(r"(?:want to (?:visit|see|go to)|visit(?:ing)?)\s+(?:the\s+)?(.+?)(?:\s+(?:tomorrow|today|tonight|this|next|on|at|for|with|please)\b|[.,!?]|$)",text,re.I)
+    if not m:m=re.search(r'(?:买|订|要|想去|参观)\s*([\u4e00-\u9fffA-Za-z]{2,15}?)的?门票',text)
+    return m.group(1).strip(' ，,。') if m else None
+
+def is_train(text):
+    return bool(re.search(r'\btrains?\b|high[- ]speed|\brail(?:way)?\b|bullet train|高铁|火车|动车|12306',text or '',re.I))
 
 def parse_turn(text,state):
     s=state.model_copy(deep=True);raw=text.strip();low=raw.lower().replace('’',"'");awaiting=s.awaiting
@@ -171,10 +212,12 @@ def parse_turn(text,state):
         m=re.fullmatch(rf'\s*{num}\s*(?:元|块|yuan|cny)?\s*',low)
         if m:s.cash=value_num(m.group(1))
     if any(x in low for x in ['没有现金','没带现金','no cash']):s.cash=0;s.payments=[p for p in s.payments if p!='cash']
-    cities={'上海':'上海','shanghai':'上海','北京':'北京','beijing':'北京','广州':'广州','guangzhou':'广州','深圳':'深圳','shenzhen':'深圳','杭州':'杭州','hangzhou':'杭州','成都':'成都','chengdu':'成都'}
+    cities={'上海':'上海','shanghai':'上海','北京':'北京','beijing':'北京','广州':'广州','guangzhou':'广州','深圳':'深圳','shenzhen':'深圳','杭州':'杭州','hangzhou':'杭州','成都':'成都','chengdu':'成都','西安':'西安',"xi'an":'西安','xian':'西安'}
     for word,city in cities.items():
         if word in low:s.city=city;break
     if awaiting=='city' and not s.city and 1<=len(raw)<=30:s.city=raw
+    if awaiting=='venue' and 1<=len(raw)<=120:s.venue=raw.strip(' 。.!?？！');s.venue_en=None
+    if awaiting=='near' and 1<=len(raw)<=120:s.near=raw.strip(' 。.!?？！')
     if s.scenario=='food':
         near=re.search(r'\bnear\s+(?:the\s+)?(.+?)(?:[.,;!?]|\s+(?:for|in|with|and)\b|$)',raw,re.I)
         if not near:near=re.search(r'(?:在|靠近)?([^，。！？,]{1,30})(?:附近|旁边|周边)',raw)
@@ -208,6 +251,8 @@ QUESTIONS={
  'allergy':('Do you have any food allergies? Please name them, or say “none”.','你对哪些食物过敏？如果没有，请告诉我“没有过敏”。'),
  'diet':('Do you have dietary restrictions, such as vegetarian or no pork?','还有素食、不吃猪肉等饮食限制吗？如果没有，请说“没有忌口”。'),
  'city':('Which city are you in?','你现在在哪个城市？'),
+ 'venue':('Which place do you want tickets for?','你想买哪个地方的门票？'),
+ 'near':('Where are you? Name a street, a station or a landmark near you.','你在哪里？说一个附近的路名、地铁站或地标就行。'),
  'origin':('Where are you starting from?','你从哪里出发？'),
  'destination':('Where would you like to go?','你想去哪里？'),
  'payments':('Which payment methods do you have: Alipay, WeChat Pay, card or cash?','你可以用支付宝、微信、银行卡还是现金？'),
@@ -254,7 +299,7 @@ def _check_answer(answer):
     if not isinstance(answer,dict) or any(not isinstance(answer.get(k),str) or not (1<=len(answer[k])<=2500) for k in ('answer_en','answer_zh')):
         raise ValueError('invalid model response')
 
-CITY_EN={'上海':'Shanghai','北京':'Beijing','广州':'Guangzhou','深圳':'Shenzhen','杭州':'Hangzhou','成都':'Chengdu'}
+CITY_EN={'上海':'Shanghai','北京':'Beijing','广州':'Guangzhou','深圳':'Shenzhen','杭州':'Hangzhou','成都':'Chengdu','西安':"Xi'an"}
 
 def needs_model_places(s,language='en'):
     if language!='zh' and any(getattr(s,f) and not getattr(s,f+'_en') for f in ('origin','destination')):return True
@@ -312,6 +357,43 @@ def turn(data:Turn):
     if state.city and not state.city_en:state.city_en=CITY_EN.get(state.city)
     if state.unsupported:
         return {'state':state.model_dump(),'ready':False,'switched':switched,'message_en':'Hotel and flight booking are not connected. I can help with food, tickets and transport.','message_zh':'酒店和航班预订尚未接入。我可以先帮你处理点餐、购票和交通。'}
+    # Ordering one specific thing needs no city, budget or questions: give the staff card straight away.
+    relayed=re.search(r"\b(?:said|says|told|staff|waiter|waitress|price|costs?)\b|说|店员|服务员|老板|多少钱|\d+\s*(?:元|块|yuan|rmb|cny)",data.text,re.I)
+    if state.scenario in (None,'food') and not previous.awaiting and not relayed:
+        from .config import settings
+        from .quick_order import build,update
+        changed=update(data.state.order,data.text,state.allergies) if data.state.order else None
+        order=changed or build(data.text,state.allergies,settings())
+        if changed:
+            state.scenario='food';state.awaiting=None;state.order={k:v for k,v in changed['order'].items() if k!='choices'}
+            return {'state':state.model_dump(),'ready':False,'switched':switched,'mode':'order_card','card':changed['card'],'order':changed['order'],
+                    'search_keyword':changed['keyword'],'search_now':False,'message_en':'Updated your order card.','message_zh':'点餐卡已更新。'}
+        if order:
+            state.scenario='food';state.awaiting=None;state.order={k:v for k,v in order['order'].items() if k!='choices'}
+            en='Show this to the staff at the counter.'+(' '+order['warn'][0] if order['warn'] else '')+(' I am looking for a place near you that sells it.' if order['search'] else ' Want me to find a place near you that sells it?')
+            zh='把这个给店员看就行。'+(order['warn'][1] if order['warn'] else '')+('我在帮你找附近能买到的店。' if order['search'] else '需要我帮你找附近能买到的店吗？')
+            return {'state':state.model_dump(),'ready':False,'switched':switched,'mode':'order_card','card':order['card'],'order':order['order'],
+                    'search_keyword':order['keyword'],'search_now':order['search'],'message_en':en,'message_zh':zh}
+    if state.scenario=='food' and not state.food_search_offered:
+        if state.near and (not state.city or not re.search(r'[\u4e00-\u9fff]',state.near)):  # "near the Bund" already says Shanghai
+            place=landmark(state.near)
+            if place:state.city=state.city or place['city'];state.near=place['zh'] if place['zh']!='东方明珠广播电视塔' else '东方明珠'
+            else:
+                places=model_places(f'I am near {state.near}',state,'origin')
+                if places:
+                    state.city=state.city or places.get('city')
+                    spot=places.get('origin') or places.get('destination')
+                    if spot and not re.search(r'[\u4e00-\u9fff]',state.near):state.near=spot  # the map search needs the Chinese name
+            if state.city and not state.city_en:state.city_en=CITY_EN.get(state.city)
+        if not state.near and not state.city:
+            # No place given: search around the phone's location instead of asking for a city.
+            state.food_search_offered=True;state.awaiting=None
+            return {'state':state.model_dump(),'ready':False,'switched':switched,'mode':'food_nearby','search_keyword':'素食餐厅' if 'vegetarian' in state.dietary else '餐厅',
+                    'message_en':'I will look for restaurants near you. Allow location when your phone asks. Map results are places, not verified recommendations.',
+                    'message_zh':'我来找你附近的餐厅，手机问定位权限时请允许。地图结果只是地点，不是核实过的推荐。'}
+        if state.near and not state.city:
+            state.awaiting='city'
+            return {'state':state.model_dump(),'ready':False,'switched':switched,'message_en':f'Which city is {state.near} in?','message_zh':f'{state.near}在哪个城市？'}
     if state.scenario=='food' and state.city and not state.food_search_offered:
         state.food_search_offered=True;state.awaiting=None
         en='I will search for restaurants near your specified location when available. Map results are places, not verified recommendations: check the menu, price and dietary requirements directly with the restaurant. Tell me your budget or other preferences whenever you wish.'
@@ -324,11 +406,7 @@ def turn(data:Turn):
         zh=('已更新你明确说出的条件，其他条件继续保留。可以问我店员的回复，或继续补充信息。' if changed else '我可以帮你理解店员的回复，并对照预算和饮食要求。请告诉我店员说了什么，或者提出具体问题。')
         return {'state':state.model_dump(),'ready':False,'switched':switched,'message_en':en,'message_zh':zh}
     if state.scenario=='ticket':
-        state.awaiting=None
-        tower=bool(re.search(r'shanghai tower|上海中心|上海之巅',state.request,re.I))
-        en=('For Shanghai Tower, the official visitor page is https://en.shanghaitower.com/shagnhai.html. It lists the observatory and official online ticket channels. Check the available time slots for your chosen date, the final total against your CNY budget, passport acceptance and name requirements, entry time, cancellation rules and payment before buying. Official contact: +86 21 2065 6999 (https://www.shanghaitower.com/contactus.html). I cannot see live prices or availability, or buy a ticket for you.' if tower else 'Before buying, check the venue’s official ticket page for the date and time, total price, availability, ID and passport requirements, refund rules and accepted payment. I cannot see live prices or availability or buy a ticket for you. Tell me the venue and city if you want help finding the official source.')
-        zh=('上海中心：官方观光页面 https://www.shanghaitower.com/shagnhai.html 列有观光厅和官方线上购票渠道。购买前请核实所选日期的场次、总价是否符合预算、外国护照及实名要求、入场时间、退改规则和支付方式。官方咨询电话：+86 21 2065 6999（https://www.shanghaitower.com/contactus.html）。我目前无法查看实时价格或余票，也不能代购。' if tower else '购票前请在场馆官方渠道核实日期场次、总价、余票、证件及护照要求、退改规则和支付方式。我目前无法查看实时价格或余票，也不能代购。告诉我场馆和城市，我可以帮你梳理官方渠道。')
-        return {'state':state.model_dump(),'ready':False,'switched':switched,'message_en':en,'message_zh':zh,'source_url':'https://en.shanghaitower.com/shagnhai.html' if tower else None,'source_checked':'2026-12-01' if tower else None}
+        return ticket_reply(data,state,previous,switched)
     field=next_field(state);state.awaiting=field
     if field:
         en,zh=QUESTIONS[field]
@@ -338,6 +416,43 @@ def turn(data:Turn):
     else:
         en,zh=('I have the key constraints. Review the summary, then we can find or check an actual option.','关键信息已记下。请看一下条件摘要，接下来可以查找或核对真实方案。')
     return {'state':state.model_dump(),'ready':not field,'switched':switched,'message_en':en,'message_zh':zh}
+
+def ticket_reply(data,state,previous,switched):
+    """Tickets: say what we know about the named place; ask only for what is really missing (which place)."""
+    state.awaiting=None
+    out=lambda en,zh,**extra:{'state':state.model_dump(),'ready':False,'switched':switched,'message_en':en,'message_zh':zh,'source_url':None,'source_checked':None,**extra}
+    text=data.text if previous.awaiting!='venue' else state.venue or data.text
+    if is_train(state.request) or is_train(data.text):
+        return out('Train tickets in China are sold on 12306, the official railway website and app (https://www.12306.cn/en/), and at station ticket offices. Foreign visitors book with their passport number, then bring the same passport to the station: it is checked at the gate. I cannot see live seats or buy a ticket for you.',
+                   '火车票在铁路官方的 12306 网站和 App（https://www.12306.cn/en/）或者车站售票窗口买。外国游客用护照号购票，进站时带上同一本护照，检票时要查。我看不到实时余票，也不能代买。',
+                   source_url='https://www.12306.cn/en/',source_checked='2026-12-11')
+    place=landmark(state.venue or text) or landmark(state.request)
+    if place:
+        state.venue,state.venue_en=place['zh'],place['en'];state.city=state.city or place['city']
+    elif not state.venue:
+        state.venue=ticket_venue(text) or ticket_venue(state.request)
+    if state.venue and not place and (not state.city or not re.search(r'[\u4e00-\u9fff]',state.venue)):
+        found=model_places(f'I want to visit {state.venue}',state,'destination')
+        if found:
+            if found.get('destination'):state.venue=found['destination'];state.venue_en=found.get('destination_en') or state.venue_en
+            if found.get('city') and not state.city:state.city=found['city']
+    if state.city and not state.city_en:state.city_en=CITY_EN.get(state.city,state.city_en)
+    if not state.venue:
+        state.awaiting='venue'
+        return out(*QUESTIONS['venue'])
+    if state.venue=='上海中心大厦':
+        return out('For Shanghai Tower, the official visitor page is https://en.shanghaitower.com/shagnhai.html. It lists the observatory and official online ticket channels. Check the available time slots for your chosen date, the final total against your CNY budget, passport acceptance and name requirements, entry time, cancellation rules and payment before buying. Official contact: +86 21 2065 6999 (https://www.shanghaitower.com/contactus.html). I cannot see live prices or availability, or buy a ticket for you.',
+                   '上海中心：官方观光页面 https://www.shanghaitower.com/shagnhai.html 列有观光厅和官方线上购票渠道。购买前请核实所选日期的场次、总价是否符合预算、外国护照及实名要求、入场时间、退改规则和支付方式。官方咨询电话：+86 21 2065 6999（https://www.shanghaitower.com/contactus.html）。我目前无法查看实时价格或余票，也不能代购。',
+                   source_url='https://en.shanghaitower.com/shagnhai.html',source_checked='2026-12-01')
+    name_en=state.venue_en or state.venue;where_en=f' is in {state.city_en or state.city}' if state.city else ''
+    shown=state.venue if re.search(r'[\u4e00-\u9fff]',state.venue) else None
+    search=shown or state.venue
+    en=(f'{name_en}'+(f' ({shown})' if shown and shown!=name_en else '')+(where_en+'.' if where_en else '.')+
+        f' To buy a ticket, search “{search}” in WeChat or Alipay and pick the place’s own official account, or buy at the ticket office when you arrive.'
+        ' Bring your passport: most attractions in China sell real-name tickets and may check it at the entrance. I cannot see live prices or buy the ticket for you.')
+    zh=(f'{state.venue}'+(f'在{state.city}。' if state.city else '。')+f'买票可以在微信或支付宝里搜“{search}”，选景点自己的官方账号；也可以到了以后在售票处买。'
+        '记得带护照，国内大多数景点是实名购票，入口可能会查。我看不到实时价格，也不能代买。')
+    return out(en,zh)
 
 class MerchantReply(BaseModel):
     text:str=Field(min_length=1,max_length=4000)

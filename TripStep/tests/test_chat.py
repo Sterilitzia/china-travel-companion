@@ -17,8 +17,10 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(s['time_limit'],45);self.assertEqual(s['guests'],2);self.assertEqual(s['city'],'上海')
         self.assertIn('peanut',s['allergies']);self.assertIn('vegetarian',s['dietary']);self.assertEqual(s['payments'],['alipay'])
     def test_missing_information_is_asked_not_guessed(self):
-        r=self.send('我想吃午饭');self.assertEqual(r['state']['awaiting'],'city');self.assertIsNone(r['state']['budget'])
-        r=self.send('上海',r['state']);self.assertEqual(r['mode'],'food_search');self.assertIsNone(r['state']['budget'])
+        r=self.send('我想吃午饭');self.assertEqual(r['mode'],'food_nearby');self.assertIsNone(r['state']['awaiting']);self.assertIsNone(r['state']['budget'])
+        # no location from the phone: the page asks where they are (not which city) and sends the answer back
+        r=self.send('人民广场',{**r['state'],'awaiting':'near','food_search_offered':False});self.assertEqual(r['mode'],'food_search')
+        self.assertEqual(r['state']['city'],'上海');self.assertIsNone(r['state']['budget'])
         r=self.send('预算80元',r['state']);self.assertEqual(r['state']['budget'],80)
     def test_correction_explicitly_changes_budget(self):
         r=self.send('我在上海想吃素食，花生过敏，预算60元，45分钟，1人，支付宝')
@@ -65,7 +67,7 @@ class ChatTests(unittest.TestCase):
         self.assertTrue(r['state']['step_free']);self.assertEqual(r['state']['time_limit'],45)
         self.assertEqual(r['state']['budget'],10)
         r=self.send('我持外国护照买门票，80元，50分钟，1人，支付宝')
-        self.assertFalse(r['ready']);self.assertTrue(r['state']['passport']);self.assertIsNone(r['state']['awaiting'])
+        self.assertFalse(r['ready']);self.assertTrue(r['state']['passport']);self.assertEqual(r['state']['awaiting'],'venue')  # the one thing missing
     def test_spelled_out_group_size(self):
         r=self.send("There are four of us near People's Square. We have 300 RMB in total and only 45 minutes for lunch. Two of us don't eat pork.")
         self.assertEqual(r['state']['guests'],4)
@@ -81,7 +83,7 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(r['source_checked'],'2026-12-01')
     def test_switch_away_from_unfinished_task(self):
         a=self.send('I want lunch and I am allergic to peanuts')
-        self.assertEqual(a['state']['awaiting'],'city')
+        self.assertEqual(a['mode'],'food_nearby')
         b=self.send('I want Shanghai Tower tickets with a budget of 200 RMB',a['state'])
         self.assertTrue(b['switched']);self.assertEqual(b['state']['scenario'],'ticket')
         self.assertIsNone(b['state']['awaiting']);self.assertEqual(b['state']['budget'],200)
@@ -93,7 +95,7 @@ class ChatTests(unittest.TestCase):
         self.assertIsNone(b['state']['budget']);self.assertEqual(b['state']['city'],'北京')
     def test_followup_does_not_switch_task(self):
         a=self.send('I want lunch')
-        b=self.send('Shanghai',a['state'])
+        b=self.send('Shanghai',{**a['state'],'awaiting':'near','food_search_offered':False})
         self.assertFalse(b['switched']);self.assertEqual(b['state']['city'],'上海')
     def test_cash_balance_not_mistaken_for_budget(self):
         r=self.send('I want dinner in Shanghai. My budget is 100 RMB and I have 60 RMB in cash.')
@@ -121,9 +123,8 @@ class ChatTests(unittest.TestCase):
         self.assertFalse(r['recognized'])
     def test_curly_apostrophe_no_pork_and_landmark_are_preserved(self):
         r=self.send('There are four of us near People’s Square. We have 300 RMB in total and only 45 minutes for lunch. Two of us don’t eat pork. What are our options?')
-        self.assertEqual(r['state']['near'],'人民广场');self.assertEqual(r['state']['guests'],4)
-        self.assertEqual(r['state']['pork_free_guests'],2);self.assertIn('no_pork',r['state']['dietary'])
-        r=self.send('shanghai',r['state']);self.assertEqual(r['mode'],'food_search')
+        self.assertEqual(r['state']['near'],'人民广场');self.assertEqual(r['state']['guests'],4);self.assertEqual(r['state']['city'],'上海')
+        self.assertEqual(r['state']['pork_free_guests'],2);self.assertIn('no_pork',r['state']['dietary']);self.assertEqual(r['mode'],'food_search')
         self.assertEqual(r['state']['pork_free_guests'],2);self.assertEqual(r['state']['budget'],300)
         r=self.send('pork cannot eat',r['state']);self.assertFalse(r['ready']);self.assertIsNone(r['state']['awaiting'])
         self.assertIn('no_pork',r['state']['dietary'])
